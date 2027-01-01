@@ -1,0 +1,67 @@
+// Run from the project root using Node.js 22+ and a local Chrome installation.
+import {spawn} from 'node:child_process'
+import {mkdtempSync,writeFileSync,mkdirSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import assert from 'node:assert/strict'
+import {setTimeout as delay} from 'node:timers/promises'
+const work=mkdtempSync(join(tmpdir(),'hub-smoke-'))
+const url='http://127.0.0.1:18787'
+const panel=spawn(resolve('preview/zefir-hub.exe'),['demo'],{cwd:work,env:{...process.env,TMPDIR:work,TEMP:work,TMP:work,ZEFIR_LISTEN:url.slice(7)},windowsHide:true,stdio:'inherit'})
+let browser,ws
+const out='preview'
+mkdirSync(out,{recursive:true})
+const timeout=setTimeout(()=>{panel.kill();browser?.kill();process.exit(1)},55000)
+try{
+ await delay(700)
+ const health=await fetch(url+'/healthz',{signal:AbortSignal.timeout(6000)})
+ console.log(await health.text())
+ browser=spawn(process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-sync','--disable-background-networking','--disable-extensions','--no-default-browser-check','--no-first-run','--disable-component-update','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0','--user-data-dir='+join(work,'profile'),'about:blank'],{windowsHide:true})
+ const endpoint=await new Promise(ok=>browser.stderr.on('data',d=>{const m=String(d).match(/ws:\/\/127\.0\.0\.1:(\d+)/);if(m)ok('http://127.0.0.1:'+m[1])}))
+ const tabs=await (await fetch(endpoint+'/json/list')).json()
+ ws=new WebSocket(tabs.find(t=>t.type==='page').webSocketDebuggerUrl)
+ let seq=0,pending=new Map(),errors=[]
+ ws.onmessage=e=>{const a=JSON.parse(e.data);if(a.id)pending.get(a.id)?.(a.result);if(a.method==='Runtime.exceptionThrown'){errors.push(a.params.exceptionDetails.exception?.description);console.log(errors)}}
+ await new Promise(ok=>ws.onopen=ok)
+ const call=(method,params={})=>new Promise(resolve=>{pending.set(++seq,resolve);ws.send(JSON.stringify({id:seq,method,params}))})
+ const js=async expression=>{const d=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(d.exceptionDetails)throw Error(d.exceptionDetails.exception.description);return d.result.value}
+ const wait=async q=>{for(let i=0;i<60;i++){if(await js(q))return;await delay(60)}throw Error('Missing '+q+' '+await js('document.body.innerText.slice(0,600)'))}
+ const snap=async label=>{await delay(240);const result=await call('Page.captureScreenshot',{format:'png'});writeFileSync(join(out,label+'.png'),Buffer.from(result.data,'base64'))}
+ const resize=async(width,height)=>{await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<600,deviceScaleFactor:1});await delay(80)}
+ await call('Runtime.enable');await call('Page.enable')
+ await resize(1360,960);await call('Page.navigate',{url})
+ await wait('!!document.querySelector(".stats")')
+ await snap('overview')
+ for(const w of [1360,390,320]){
+ await resize(w,w===1360?960:844)
+ for(const name of ['home','services','nodes','people','history','prefs','versions','public']){
+ await js("location.hash='"+name+"'");await delay(140)
+ if(w===390&&['home','nodes','public'].includes(name))await snap('mobile-'+name)
+ if(w===1360&&name==='public')await snap('public')
+ const extra=await js('document.documentElement.scrollWidth-innerWidth')
+ if(extra>0)console.log('overflow',w,name,extra)
+ }
+ }
+ await resize(1170,880)
+ await js("location.hash='nodes'");await wait('!!document.querySelector("main [data-action=addNode]")')
+ const click=a=>js("document.querySelector('main [data-action="+a+"]').click()")
+ await click('addNode');await wait('dlg.open');await snap('install')
+ await js("dlg.querySelector('[name=name]').value='VPS Beta';dlg.querySelector('[name=mode]').value='manual';dlg.querySelector('[name=mode]').onchange();dlg.querySelector('form').requestSubmit()")
+ await wait("dlg.innerText.includes('Регистрация агента')");await js("dlg.close()");await wait("app.innerText.includes('VPS Beta')")
+ await js("location.hash='services'");await wait('!!document.querySelector("main [data-action=addService]")')
+ await click('addService')
+ await js("dlg.querySelector('[name=name]').value='Manual';dlg.querySelector('[name=host]').value='edge.example.org';dlg.querySelector('form').requestSubmit()")
+ await wait("app.innerText.includes('Manual')")
+ await click('import');await js("dlg.querySelector('textarea').value='vless://test@demo.tld:443?security=reality&type=tcp#Demo';dlg.querySelector('form').requestSubmit()")
+ await wait("dlg.innerText.includes('Предпросмотр импорта')")
+ await js("dlg.close();location.hash='people'");await wait('!!document.querySelector("main [data-action=grant]")')
+ await click('grant')
+ await js("dlg.querySelector('input').value='23456';dlg.querySelector('form').requestSubmit()")
+ await wait("app.innerText.includes('23456')")
+ assert.deepEqual(errors,[])
+ console.log('PASS UI 1360 / 390 / 320, registration, service, import, admin')
+ await call('Browser.close')
+}finally{
+ clearTimeout(timeout);ws?.close();panel.kill();browser?.kill();await delay(650)
+ if(work.startsWith(join(tmpdir(),'hub-smoke-')))rmSync(work,{force:true,recursive:true,maxRetries:3})
+}

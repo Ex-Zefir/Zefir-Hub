@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"zefir/internal/hub"
+)
+
+var version = "v0.1.0"
+
+func env(k, d string) string {
+	if s := os.Getenv("ZEFIR_" + k); s != "" {
+		return s
+	}
+	return d
+}
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	owner, _ := strconv.ParseInt(env("OWNER", "0"), 10, 64)
+	cfg := hub.Config{URL: strings.TrimRight(env("URL", ""), "/"), Listen: env("LISTEN", "127.0.0.1:8787"), Data: env("DATA", "/var/lib/zefir-hub"), Assets: env("ASSETS", "/opt/zefir-hub"), Owner: owner, Telegram: env("BOT_TOKEN", ""), BotName: env("BOT_NAME", ""), Globalping: env("GLOBALPING_TOKEN", ""), Repo: env("REPO", ""), PublicKey: env("PUBLIC_KEY", ""), Version: version}
+	cmd := "serve"
+	if len(os.Args) > 1 {
+		cmd = os.Args[1]
+	}
+	if v := os.Getenv("ZEFIR_EXPECT"); v != "" && v != version {
+		log.Fatal("версия не совпала с ожидаемой")
+	}
+	switch cmd {
+	case "version", "--version":
+		fmt.Println("Zefir Hub", version)
+		return
+	case "supervise":
+		if e := hub.Supervise(ctx, cfg); e != nil {
+			log.Fatal(e)
+		}
+		return
+	case "demo":
+		dir, e := os.MkdirTemp("", "zefir-demo-")
+		if e != nil {
+			log.Fatal(e)
+		}
+		cfg = hub.Config{Data: dir, Listen: cfg.Listen, URL: "http://" + cfg.Listen, Version: version, Owner: 1, Demo: true}
+	case "serve":
+	default:
+		fmt.Println("zefir-hub [serve | supervise | demo | version]")
+		return
+	}
+	if e := hub.Serve(ctx, cfg); e != nil {
+		log.Fatal(e)
+	}
+}

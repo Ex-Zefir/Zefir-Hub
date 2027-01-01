@@ -1,0 +1,141 @@
+name: Release Zefir Hub for Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия релиза из main, например v0.1.0'
+        type: string
+        required: true
+      allow_unsigned_first:
+        description: 'Разрешить первый выпуск v0.1.0 без подписи'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zefir-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_REPO: ${{ github.repository }}
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Check release version, signing key and repository history
+        id: check
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.ZEFIR_SIGNING_KEY != '' }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned_first }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Run this workflow from main.'
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo '::error::Expected a version tag vX.Y.Z'
+            exit 1
+          fi
+          tags=$(gh api --paginate "repos/$RELEASE_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fqx -- "$VERSION" <<< "$tags"; then
+            echo "::notice::Release $VERSION already exists. Skipping publication."
+            exit 0
+          fi
+          if [[ "$HAS_KEY" != true ]]; then
+            if [[ "$ALLOW_UNSIGNED" != true || "$VERSION" != v0.1.0 || -n "$tags" ]]; then
+              echo '::notice::ZEFIR_SIGNING_KEY is unset. Skipping publication.'
+              exit 0
+            fi
+            echo '::warning::Publishing the first release without an update signing key.'
+            echo 'unsigned=true' >> "$GITHUB_OUTPUT"
+          fi
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.check.outputs.publish == 'true'
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.check.outputs.publish == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify the selected commit and test the sources
+        if: steps.check.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            if [[ "$(git rev-parse "refs/tags/$VERSION^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::Existing tag $VERSION points to a different commit."
+              exit 1
+            fi
+          fi
+          go mod verify
+          go vet ./...
+          go test ./...
+          bash deploy/install_test.sh
+      - name: Build Linux amd64 and arm64 binaries
+        if: steps.check.outputs.publish == 'true'
+        shell: bash
+        env:
+          SIGNING_PEM: ${{ secrets.ZEFIR_SIGNING_KEY }}
+          UNSIGNED: ${{ steps.check.outputs.unsigned }}
+        run: |
+          set -euo pipefail
+          opts=()
+          if [[ "$UNSIGNED" != true ]]; then
+            test -n "$SIGNING_PEM"
+            key=$(mktemp "$RUNNER_TEMP/zefir-private.XXXXXXXX")
+            trap 'rm -f -- "$key"' EXIT
+            printf '%s\n' "$SIGNING_PEM" > "$key"
+            opts=(-key "$key")
+          fi
+          unset SIGNING_PEM
+          go run ./cmd/release -out "$RUNNER_TEMP/release" -version "$VERSION" -repo "$RELEASE_REPO" "${opts[@]}"
+      - name: Verify checksums and test the generated installer
+        if: steps.check.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c SHA256SUMS
+          bash -n install.sh
+          bash install.sh --from "file://$PWD" --check
+          grep -Fxq "default_base='https://github.com/$RELEASE_REPO/releases/download/$VERSION'" install.sh
+      - name: Publish the release from the selected commit
+        if: steps.check.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNSIGNED: ${{ steps.check.outputs.unsigned }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          tags=$(gh api --paginate "repos/$RELEASE_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fqx -- "$VERSION" <<< "$tags"; then
+            echo "::notice::Release $VERSION already exists. Skipping publication."
+            exit 0
+          fi
+          assets=(install.sh SHA256SUMS zefir-{hub,agent}-linux-{amd64,arm64})
+          if [[ "$UNSIGNED" == true ]]; then
+            [[ "$VERSION" == v0.1.0 && -z "$tags" ]]
+          else
+            assets+=(zefir-hub-linux-{amd64,arm64}.sig)
+          fi
+          for file in "${assets[@]}"; do test -s "$file"; done
+          gh release create "$VERSION" --repo "$RELEASE_REPO" --target "$GITHUB_SHA" \
+            --title "Zefir Hub $VERSION" --generate-notes "${assets[@]}"
