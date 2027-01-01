@@ -52,6 +52,9 @@ func TestRebootMenusFollowPanelOrder(t *testing.T) {
 			}
 			f.state = string(snapshot)
 			f.command(101, chat, "/reboot")
+			if f.last().Caption != "" {
+				t.Fatal("reboot menu must show only the banner and buttons")
+			}
 			f.expectLabels(append(names[:pageSize:pageSize], "Далее ›", "Отдельные серверы")...)
 			if f.button("Отдельные серверы").Style != "primary" || f.button(names[0]).Style != "" {
 				t.Fatal("only the separate-server menu entry should be highlighted")
@@ -63,6 +66,9 @@ func TestRebootMenusFollowPanelOrder(t *testing.T) {
 			f.choose(101, "Далее")
 			f.expectLabels(servers[pageSize], "‹ Назад", "‹ К выбору")
 			f.choose(101, "К выбору")
+			if f.last().Method != "editMessageCaption" || f.last().Caption != "" {
+				t.Fatal("returning to groups must clear the server prompt")
+			}
 			f.expectLabels(names[pageSize], "‹ Назад", "Отдельные серверы")
 			f.choose(101, "Назад")
 			f.choose(101, "Отдельные серверы")

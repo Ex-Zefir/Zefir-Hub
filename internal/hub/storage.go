@@ -38,12 +38,13 @@ type Config struct {
 	Demo                                                                               bool
 }
 type Settings struct {
-	Interval  int   `json:"interval"`
-	Days      int   `json:"days"`
-	Detail    int   `json:"detail"`
-	Budget    int   `json:"budget"`
-	AllowPaid bool  `json:"allowPaid"`
-	Group     int64 `json:"group"`
+	XrayParallel int   `json:"xrayParallel"`
+	Interval     int   `json:"interval"`
+	Days         int   `json:"days"`
+	Detail       int   `json:"detail"`
+	Budget       int   `json:"budget"`
+	AllowPaid    bool  `json:"allowPaid"`
+	Group        int64 `json:"group"`
 }
 type Point struct {
 	At  int64   `json:"at"`
@@ -111,6 +112,7 @@ type Hub struct {
 	sessions, links map[string]session
 	tickets         map[string]job
 	gp              *checks.Client
+	xray            *checks.XrayPool
 	tg              *bot.Bot
 	ctx             context.Context
 	updating        bool
@@ -156,7 +158,7 @@ func open(ctx context.Context, c Config) (*Hub, error) {
 	if c.Globalping != "" {
 		budget = 480
 	}
-	h.d = database{Schema: 1, Settings: Settings{Interval: 30, Days: 30, Detail: 60, Budget: budget}, Machines: map[string]*machine{}, Alerts: map[string]event{}, Admins: []int64{}, Contacts: map[int64]string{}}
+	h.d = database{Schema: 1, Settings: Settings{XrayParallel: 1, Interval: 30, Days: 30, Detail: 60, Budget: budget}, Machines: map[string]*machine{}, Alerts: map[string]event{}, Admins: []int64{}, Contacts: map[int64]string{}}
 	e = db.Update(func(tx *bolt.Tx) error {
 		for _, k := range []string{"state", "services", "history", serviceHistory} {
 			if _, e := tx.CreateBucketIfNotExists([]byte(k)); e != nil {
@@ -469,6 +471,9 @@ func (h *Hub) snapshot(u int64) json.RawMessage {
 	sort.Slice(alerts, func(i, j int) bool { return alerts[i].At > alerts[j].At })
 	services := h.list()
 	for i, s := range services {
+		if u != h.Owner {
+			services[i].Outbound = ""
+		}
 		services[i].History = s.History[max(0, len(s.History)-hotSamples):]
 	}
 	quota := h.gp.Quota()

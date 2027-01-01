@@ -31,7 +31,7 @@ func TestRebootPhoto(t *testing.T) {
 			m.Thread, m.Topic = tc.thread, tc.thread != 0
 			f.b.handle(t.Context(), update{Message: m})
 			first := f.last()
-			if len(f.writes) != 1 || first.Method != "sendPhoto" || first.Chat != tc.chat ||
+			if len(f.writes) != 1 || first.Method != "sendPhoto" || first.Caption != "" || first.Chat != tc.chat ||
 				first.Thread != tc.thread || first.Protected != (tc.chat > 0) {
 				t.Fatalf("unexpected photo destination: %+v", first)
 			}
@@ -116,7 +116,7 @@ func TestBannerFallback(t *testing.T) {
 			t.Fatalf("unexpected delivery attempts: %v", methods)
 		}
 		got := f.last()
-		if got.Caption != "" || got.Text != photo.Caption || got.Chat != m.Chat.ID || got.Thread != m.Thread ||
+		if got.Caption != "" || photo.Caption != "" || got.Text != "Перезагрузка VPS" || got.Chat != m.Chat.ID || got.Thread != m.Thread ||
 			len(got.Rich.Blocks) != 0 || !reflect.DeepEqual(got.Markup, photo.Markup) {
 			t.Fatal("text fallback lost the topic, caption or keyboard")
 		}

@@ -38,7 +38,8 @@ const admin=()=>st.owner===st.user
 const state=s=>s.paused?'unknown':s.state||(!s.results?.length?'unknown':s.results.every(r=>r.state===s.results[0].state)?s.results[0].state:'partial')
 const ms=s=>s.ms??(list(s.results).reduce((a,r)=>a+r.ok*r.ms,0)/(list(s.results).reduce((a,r)=>a+r.ok,0)||1))
 const online=n=>n.last&&sec()-n.last<st.settings.interval*3
-const cost=s=>s.paused?0:Math.ceil(60/s.interval)*s.probes*s.regions.length
+const checkLabel=s=>s.method==='xray'?'Xray-core':s.method.toUpperCase()
+const cost=s=>s.paused||s.method==='xray'?0:Math.ceil(60/s.interval)*s.probes*s.regions.length
 const estimate=()=>st.services.reduce((a,s)=>a+cost(s),0)
 const idOf=(k,id)=>st[k].find(v=>v.id===id)
 const field=(key,name,val='',type='text',opts='',cl='')=>`<label class="${cl}">${name}<input name="${key}" type="${type}" value="${esc(val)}" ${opts}></label>`
@@ -104,13 +105,13 @@ function masthead(isPublic=false){
  ${moreLinks()}</div></div>${profile}</header>`
 }
 function cards(services,privateView){
- if(!services.length)return empty(privateView?'Добавьте первый сервис для проверки через Globalping.':'Пока нет опубликованных сервисов.')
+ if(!services.length)return empty(privateView?'Добавьте первый сервис для проверки.':'Пока нет опубликованных сервисов.')
  return `<div class="grid">${services.map(s=>`<article class="card">
  <div class="row"><h3>${esc(s.name)}</h3>${badge(state(s),s.paused?'Пауза':'')}</div>
- <div class="sub">${privateView?esc(kinds[s.kind])+' · ':''}${esc(s.method.toUpperCase())} · ${ago(s.last)}${privateView&&s.public?' · На сайте':''}</div>
+ <div class="sub">${privateView?esc(kinds[s.kind])+' · ':''}${esc(checkLabel(s))} · ${ago(s.last)}${privateView&&s.public?' · На сайте':''}</div>
  ${track(s.history)}<div class="row"><small>Последние 48 проверок</small><b>${ms(s)?num(ms(s))+' мс':'—'}</b></div>
  ${list(s.results).map(r=>`<div class="state-row">${badge(r.state,r.region)}<small>${r.ok} из ${r.total} точек · ${r.ms?num(r.ms)+' мс':'—'}</small></div>`).join('')}
- ${privateView?`<div class="actions rule">${btn('service','Подробнее','','',s.id)}${btn('editService','Изменить','ghost','',s.id)}${st.running[s.id]?'<small>Проверка…</small>':btn('check','Проверить','ghost','versions',s.id)}</div>`:''}
+ ${privateView?`<div class="actions rule">${btn('service','Подробнее','','',s.id)}${admin()||s.method!=='xray'?btn('editService','Изменить','ghost','',s.id):''}${st.running[s.id]?'<small>Проверка…</small>':btn('check','Проверить','ghost','versions',s.id)}</div>`:''}
  </article>`).join('')}</div>`
 }
 function publicPage(){
@@ -120,7 +121,7 @@ function publicPage(){
  const enter=st?'<a class="btn primary" href="#home">В панель '+ico('arrow')+'</a>':pub.demo?btn('demo','Открыть демо','primary','arrow'):btn('login','Вход через Telegram','primary','open')
  return `<main class="public">${masthead(true)}
  ${hero('Статус','сети',a.length?`Доступно сервисов · ${b} из ${a.length}`:'Открытая страница Zefir.ink',badge(bad?'partial':b===a.length&&a.length?'up':'unknown',status),bad?'point':b===a.length&&b?'good':'',enter+btn('refresh','Обновить','','versions'))}
- <div class="section"><h2>Сервисы</h2><p class="sub">Globalping проверяет сетевую доступность. Передача данных через прокси не проверяется.</p></div>${cards(a,false)}</main>`
+ <div class="section"><h2>Сервисы</h2><p class="sub">TCP и HTTPS показывают доступность входа через Globalping. Xray-core проверяет прохождение HTTPS через прокси.</p></div>${cards(a,false)}</main>`
 }
 function metric(label,n,total,icon,cls=''){
  const val=total?Math.round(n/total*100):0
@@ -320,7 +321,9 @@ function prefs(){
  ${field('interval','Отчёт агента, сек.',a.interval,'number','min=5 max=3600 required')}
  ${field('detail','Запись на график, сек.',a.detail,'number','min=5 max=86400 required')}
  ${field('days','Хранение истории, дней',a.days,'number','min=1 max=365 required')}
- ${field('budget','Тестов Globalping в час',a.budget,'number','min=0 max=100000 required '+(admin()?'':'disabled'))}</div>
+ ${field('budget','Тестов Globalping в час',a.budget,'number','min=0 max=100000 required '+(admin()?'':'disabled'))}
+ ${field('xrayParallel','Одновременных проверок Xray-core',a.xrayParallel||1,'number','min=1 max=4 required '+(admin()?'':'disabled'),'full')}
+ <small class="full">От 1 до 4. Для небольшого VPS оставьте 1. Все исходящие используют один проверочный процесс.</small></div>
  ${admin()?box('allowPaid','Разрешить расход платных кредитов в пределах бюджета',a.allowPaid):''}
  <p class="low">Частота проверок и страны выбираются отдельно в карточке сервиса. При сокращении срока хранения старая история будет удалена.</p><div><button class="primary">Сохранить</button></div></form>
  <div class="block"><div class="card block"><h2>Globalping</h2><div class="row"><span>Расход панели</span><b>${q.used} / ${a.budget}</b></div>${bar(100*q.used/(a.budget||1))}
@@ -343,27 +346,62 @@ function versions(){
 function serviceForm(s={}){
  modal(s.id?'Изменить сервис':'Добавить сервис',`<div class="fields">
  ${field('name','Название',s.name,'text','required maxlength=80','full')}
- ${select('kind','Тип сервиса',kinds,s.kind)}${select('method','Проверка',{tcp:'TCP',https:'HTTPS'},s.method)}
+ ${select('method','Проверка',{tcp:'Globalping · TCP',https:'Globalping · HTTPS',...(admin()?{xray:'Xray-core · VLESS REALITY'}:{})},s.method)}
+ ${select('kind','Тип сервиса',kinds,s.kind)}
+ ${select('source','Источник',{'3x-ui':'3x-ui · встроенный Xray',standalone:'Отдельный Xray-core'},s.source)}
+ <label class="full">Исходящее<select name="outbound" required></select></label>
+ <small class="full" id="sourceStatus" role="status"></small>
  ${field('host','Публичный домен или IP',s.host,'text','required placeholder="node.example.org"')}${field('port','Порт',s.port||443,'number','min=1 max=65535 required')}
  ${field('sni','Публичное имя TLS / SNI',s.sni,'text','','full')}
  ${field('interval','Интервал, мин.',s.interval||20,'number','min=1 max=1440 required')}${field('probes','Точек на регион',s.probes||3,'number','min=1 max=50 required')}
  ${field('regions','Страны и сети через запятую',list(s.regions).join(', ')||'RU','text','required','full')}
- <small class="full">RU — пользовательские сети РФ. Добавьте DE или FI для сравнения. Для конкретного оператора задайте RU+AS123. ASN сам по себе не подтверждает мобильную сеть.</small></div>
+ <small id="networkHelp" class="full">RU — пользовательские сети РФ. Добавьте DE или FI для сравнения. Для конкретного оператора задайте RU+AS123. ASN сам по себе не подтверждает мобильную сеть.</small></div>
  ${box('public','Показать карточку на публичной странице',s.public)}
  ${box('paused','Приостановить автоматические проверки',s.paused)}
- <div class="hint">Globalping публикует цель и параметры измерений. Отправляем адрес и порт, для HTTPS также публичное имя и путь /. Проверяем только сетевую доступность.<p id="cost"></p></div>`,'Сохранить',async d=>{
- await api('saveService',{...d,id:s.id,port:+d.port,probes:+d.probes,interval:+d.interval,regions:split(d.regions),public:!!d.public,paused:!!d.paused})
+ <div class="hint" id="localHelp">С VPS панели отправляем HTTPS-запрос через выбранное исходящее на www.gstatic.com/generate_204. Расход Globalping не меняется. Для проверки самого VPS панели извне выберите Globalping.</div><div class="hint" id="gpHelp">Globalping публикует цель и параметры измерений. Отправляем адрес и порт, для HTTPS также публичное имя и путь /. Проверяем только сетевую доступность.<p id="cost"></p></div>`,'Сохранить',async d=>{
+ if(d.method==='xray'&&!d.outbound)throw Error('Выберите доступное исходящее')
+ await api('saveService',{...d,id:s.id,port:+d.port||0,probes:+d.probes||0,interval:+d.interval,regions:split(d.regions||''),public:!!d.public,paused:!!d.paused})
  location.hash='services'
  })
  const f=dlg.querySelector('form')
+ const {method,source,outbound}=f.elements
+ let sources
+ const status=f.querySelector('#sourceStatus')
+ function showTags(){
+ const current=sources.find(x=>x.id===source.value)
+ outbound.replaceChildren(new Option('Выберите исходящее',''))
+ for(const tag of current.tags)outbound.add(new Option(tag,tag,false,source.value===s.source&&s.outbound===tag))
+ status.textContent=current.note||(source.value==='3x-ui'?'3x-ui обнаружен. Используем его Xray без установки.':'Используем локальную конфигурацию Xray-core.')
+ if(s.source===source.value&&s.outbound&&!outbound.value)status.textContent+=' Сохранённое исходящее недоступно.'
+ }
+ source.onchange=()=>{if(sources)showTags()}
+ async function mode(){
+ const local=method.value==='xray'
+ for(const key of ['source','outbound','kind','host','port','sni','regions','probes']){
+ const el=f.elements[key]
+ el.disabled=local!==['source','outbound'].includes(key)
+ el.closest('label').style.display=el.disabled?'none':''
+ }
+ for(const id of ['localHelp','sourceStatus','networkHelp','gpHelp'])f.querySelector('#'+id).style.display=local===['localHelp','sourceStatus'].includes(id)?'':'none'
+ calc()
+ if(!local||sources)return
+ status.textContent='Ищем 3x-ui и Xray-core на VPS панели…'
+ try{
+ sources=await api('xraySources')
+ if(!s.source&&!sources[0].tags.length&&sources[1].tags.length)source.value='standalone'
+ showTags()
+ }catch(e){status.textContent=st.demo?'В демоверсии поиск на сервере выключен.':e.message}
+ }
+ method.onchange=mode
  function calc(){
+ if(method.value==='xray')return
  const d=Object.fromEntries(new FormData(f)),value=estimate()-(s.id?cost(s):0)+cost({...d,regions:split(d.regions)})
  $('#cost').textContent='Всего '+value+' тестов/ч при бюджете '+st.settings.budget+(value>st.settings.budget?' · Лимит будет превышен':'')
  $('#cost').className=value>st.settings.budget?'pink':'mint'
  }
  f.oninput=calc
  f.elements.kind.onchange=e=>{if(e.target.value==='web')f.elements.method.value='https';if(['mt','mt-dd'].includes(e.target.value))f.elements.method.value='tcp'}
- calc()
+ mode()
 }
 const split=str=>str.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean)
 function importDialog(){
@@ -451,10 +489,10 @@ async function action(a,id){
  case 'addService':case 'editService':serviceForm(s);break
  case 'import':importDialog();break
  case 'service':
- modal(s.name,`<div><code>${esc(s.host)}:${s.port} ${esc(s.sni)}</code><p class="low">${esc(kinds[s.kind])} · ${s.method.toUpperCase()} каждые ${s.interval} мин · ${ts(s.last)}</p></div>
+ modal(s.name,`<div><code>${esc(s.host)}:${s.port} ${esc(s.sni)}</code><p class="low">${esc(kinds[s.kind])} · ${esc(checkLabel(s))}${s.method==='xray'?' · '+esc(s.source==='3x-ui'?'3x-ui':'Отдельный Xray')+' · '+esc(s.outbound||''):''} каждые ${s.interval} мин · ${ts(s.last)}</p></div>
  ${list(s.results).map(r=>`<div class="card block"><div class="row"><b>${esc(r.region)} · ${r.ok} из ${r.total}</b>${badge(r.state)}</div><p>${esc(r.note||'')} ${r.tls?esc(r.tls)+' · доверенных сертификатов '+r.trusted+' · '+esc(r.expires):''}</p></div>`).join('')}
  <div id="serviceChart">${chart(s.history,'ms')}</div>
- <div class="actions">${btn('check','Проверить','primary','',id)}${btn('editService','Изменить','','',id)}${admin()?btn('bind','Привязка','','',id)+(st.bindings?.[id]?btn('restartService','Перезапустить','danger','',id):''):''}${btn('deleteService','Удалить','danger','',id)}</div>`)
+ <div class="actions">${btn('check','Проверить','primary','',id)}${admin()||s.method!=='xray'?btn('editService','Изменить','','',id):''}${admin()?btn('bind','Привязка','','',id)+(st.bindings?.[id]?btn('restartService','Перезапустить','danger','',id):''):''}${admin()||s.method!=='xray'?btn('deleteService','Удалить','danger','',id):''}</div>`)
  {const el=$('#serviceChart'),q=await api('history',{id});el.innerHTML='<small>Отклик за период хранения, мс</small>'+chart(q.points,'ms')}
  break
  case 'check':await api('check',{id});dlg.close();notice('Проверка запущена');await refresh();break
@@ -498,7 +536,7 @@ document.addEventListener('submit',async e=>{
  const d=Object.fromEntries(new FormData(e.target))
  if(+d.days<st.settings.days&&!confirm('История за пределами нового срока будет удалена. Продолжить?'))return
  try{
- await api('settings',{days:+d.days,detail:+d.detail,interval:+d.interval,...admin()?{budget:+d.budget,allowPaid:!!d.allowPaid}:{}})
+ await api('settings',{days:+d.days,detail:+d.detail,interval:+d.interval,...admin()?{xrayParallel:+d.xrayParallel,budget:+d.budget,allowPaid:!!d.allowPaid}:{}})
  notice('Настройки сохранены');refresh()
  }catch(err){fail(err)}
 })

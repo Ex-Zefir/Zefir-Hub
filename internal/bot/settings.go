@@ -11,6 +11,7 @@ import (
 func (s *screen) settings() {
 	a := s.data.Settings
 	title := fmt.Sprintf("Настройки\n\nОтчёты каждые %d с\nГрафики с шагом %d с\nХранение %d дн.\n\n%s\nПлатные кредиты · %s", a.Interval, a.Detail, a.Days, s.budget(0), yes(a.AllowPaid))
+	title += fmt.Sprintf("\nXray-core · одновременно до %d проверок", max(1, a.XrayParallel))
 	if q := s.data.Quota; q.At > 0 {
 		if q.Credits >= 0 {
 			title += fmt.Sprintf(" · %d", q.Credits)
@@ -23,7 +24,7 @@ func (s *screen) settings() {
 	key := func(label, field string) button { return s.btn(label, "configure", field) }
 	k := keyboard{{key("Отчёты", "interval"), key("Детализация", "detail"), key("Хранение", "days")}}
 	if s.owner() {
-		k = append(k, row{key("Бюджет", "budget"), key("Кредиты", "allowPaid")})
+		k = append(k, row{key("Бюджет", "budget"), key("Кредиты", "allowPaid"), key("Xray-core", "xrayParallel")})
 	}
 	s.show(title, append(k, row{s.btn("Доступ и уведомления", "admins", "")}, s.nav()))
 }

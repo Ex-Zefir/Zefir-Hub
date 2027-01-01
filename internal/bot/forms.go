@@ -22,35 +22,37 @@ func isFormAction(action string) bool {
 	return false
 }
 func configKey(k string) bool {
-	return slices.Contains([]string{"budget", "interval", "days", "detail", "allowPaid", "group"}, k)
+	return slices.Contains([]string{"xrayParallel", "budget", "interval", "days", "detail", "allowPaid", "group"}, k)
 }
 
 var prompts = map[string]string{
-	"register":   "Пришлите псевдоним VPS для установки через одноразовый код. Название будет видно в разрешённой группе.",
-	"grant":      "Пришлите числовой Telegram ID нового администратора. Его можно узнать командой /id в личном чате с ботом.",
-	"revoke":     "Пришлите Telegram ID администратора, которому нужно закрыть доступ.",
-	"test":       "Пришлите Telegram ID получателя тестового уведомления.",
-	"group":      "Пришлите отрицательный Telegram ID разрешённой группы. Значение 0 отключает управление из чата.",
-	"budget":     "Укажите часовой бюджет Globalping в тестах, от 0 до 100 000.",
-	"allowPaid":  "Разрешить расход платных кредитов Globalping?",
-	"interval":   "Как часто агент отправляет отчёт? Укажите от 5 до 3600 секунд.",
-	"detail":     "Укажите интервал между точками на графике VPS, от 5 до 86 400 секунд.",
-	"days":       "Сколько дней хранить историю? Укажите от 1 до 365.",
-	"name":       "Пришлите название сервиса. Его увидят посетители при публикации.",
-	"host":       "Пришлите только публичный IP или домен в ASCII. Не указывайте путь, порт, ссылку или секрет.",
-	"port":       "Укажите порт, от 1 до 65535.",
-	"sni":        "Пришлите публичное имя TLS в ASCII. Для очистки отправьте «-».",
-	"schedule":   "Через сколько минут повторять проверку? Укажите от 1 до 1440.",
-	"regions":    "Пришлите до 8 групп точек через запятую. Например RU, DE, RU+AS123+Moscow. RU обозначает пользовательские сети. Тип мобильного подключения не гарантирован.",
-	"probes":     "Сколько точек запрашивать на регион? Укажите от 1 до 50.",
-	"alias":      "Пришлите новый псевдоним VPS. Название будет видно в разрешённой группе.",
-	"units":      "Перечислите службы systemd через запятую. Например nginx.service, ssh.service. Для очистки отправьте «-».",
-	"containers": "Перечислите имена Docker-контейнеров через запятую. Для очистки отправьте «-».",
-	"limitGB":    "Укажите лимит трафика в ГиБ. Значение 0 отключает лимит.",
-	"day":        "Укажите день начала расчётного месяца, от 1 до 28.",
+	"register":     "Пришлите псевдоним VPS для установки через одноразовый код. Название будет видно в разрешённой группе.",
+	"grant":        "Пришлите числовой Telegram ID нового администратора. Его можно узнать командой /id в личном чате с ботом.",
+	"revoke":       "Пришлите Telegram ID администратора, которому нужно закрыть доступ.",
+	"test":         "Пришлите Telegram ID получателя тестового уведомления.",
+	"group":        "Пришлите отрицательный Telegram ID разрешённой группы. Значение 0 отключает управление из чата.",
+	"xrayParallel": "Сколько проверок Xray-core можно выполнять одновременно? Введите от 1 до 4.",
+	"budget":       "Укажите часовой бюджет Globalping в тестах, от 0 до 100 000.",
+	"allowPaid":    "Разрешить расход платных кредитов Globalping?",
+	"interval":     "Как часто агент отправляет отчёт? Укажите от 5 до 3600 секунд.",
+	"detail":       "Укажите интервал между точками на графике VPS, от 5 до 86 400 секунд.",
+	"days":         "Сколько дней хранить историю? Укажите от 1 до 365.",
+	"name":         "Пришлите название сервиса. Его увидят посетители при публикации.",
+	"host":         "Пришлите только публичный IP или домен в ASCII. Не указывайте путь, порт, ссылку или секрет.",
+	"port":         "Укажите порт, от 1 до 65535.",
+	"sni":          "Пришлите публичное имя TLS в ASCII. Для очистки отправьте «-».",
+	"schedule":     "Через сколько минут повторять проверку? Укажите от 1 до 1440.",
+	"regions":      "Пришлите до 8 групп точек через запятую. Например RU, DE, RU+AS123+Moscow. RU обозначает пользовательские сети. Тип мобильного подключения не гарантирован.",
+	"probes":       "Сколько точек запрашивать на регион? Укажите от 1 до 50.",
+	"alias":        "Пришлите новый псевдоним VPS. Название будет видно в разрешённой группе.",
+	"units":        "Перечислите службы systemd через запятую. Например nginx.service, ssh.service. Для очистки отправьте «-».",
+	"containers":   "Перечислите имена Docker-контейнеров через запятую. Для очистки отправьте «-».",
+	"limitGB":      "Укажите лимит трафика в ГиБ. Значение 0 отключает лимит.",
+	"day":          "Укажите день начала расчётного месяца, от 1 до 28.",
 }
 var settingsNames = map[string]string{
-	"budget": "Тестов в час", "allowPaid": "Платные кредиты", "interval": "Период отчётов, с",
+	"xrayParallel": "Одновременных проверок Xray-core",
+	"budget":       "Тестов в час", "allowPaid": "Платные кредиты", "interval": "Период отчётов, с",
 	"days": "Дней истории", "detail": "Интервал точек, с", "group": "ID группы",
 }
 
@@ -72,7 +74,7 @@ func (s *screen) prompt(d *dialog, field string) {
 	s.show(prompts[field], append(keys, s.nav()))
 }
 func (s *screen) configure(key, arg string) {
-	if !s.owner() && slices.Contains([]string{"grant", "revoke", "budget", "allowPaid", "group"}, key) {
+	if !s.owner() && slices.Contains([]string{"grant", "revoke", "xrayParallel", "budget", "allowPaid", "group"}, key) {
 		s.failure(errors.New("только для владельца"))
 		return
 	}
@@ -259,8 +261,8 @@ func (s *screen) input(arg string) {
 		if arg == "true" {
 			text += "\nПроверки смогут использовать кредиты сверх бесплатной квоты."
 		}
-	case "budget", "group", "interval", "days", "detail":
-		if err != nil || (field == "group" && n > 0) {
+	case "xrayParallel", "budget", "group", "interval", "days", "detail":
+		if err != nil || field == "xrayParallel" && (n < 1 || n > 4) || (field == "group" && n > 0) {
 			badInput()
 			return
 		}
@@ -305,8 +307,12 @@ func (s *screen) review(d *dialog) {
 		{edit("Название", "name"), edit("Тип", "kind"), edit("Адрес", "host"), edit("Порт", "port")},
 		{edit("Регионы", "regions"), edit("Интервал", "schedule"), edit("Точки", "probes")},
 	}
+	if c.Method == "xray" {
+		body = fmt.Sprintf("%s · Xray-core · %s\nИнтервал %d мин · пауза %s", c.Name, c.Source, c.Interval, yes(c.Paused))
+		k = keyboard{{s.mini("Изменить в Mini App", "#services")}}
+	}
 	var methods row
-	if c.Kind != "web" && c.Kind != "mt" && c.Kind != "mt-dd" {
+	if c.Method != "xray" && c.Kind != "web" && c.Kind != "mt" && c.Kind != "mt-dd" {
 		methods = append(methods, edit("TCP ⇄ HTTPS", "method"))
 	}
 	if c.Method == "https" {

@@ -191,8 +191,8 @@ func setup(t *testing.T) *fixture {
 			}
 			p.Method = method
 			if method == "sendPhoto" || method == "editMessageCaption" {
-				if p.Text != "" || p.Caption == "" {
-					t.Fatal("expected a non-empty photo caption instead of message text")
+				if p.Text != "" {
+					t.Fatal("unexpected message text on photo")
 				}
 				p.Text = p.Caption
 			}

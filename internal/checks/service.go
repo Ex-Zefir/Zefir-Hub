@@ -18,6 +18,8 @@ type Config struct {
 	Host     string   `json:"host"`
 	Port     int      `json:"port"`
 	Method   string   `json:"method"`
+	Source   string   `json:"source,omitempty"`
+	Outbound string   `json:"outbound,omitempty"`
 	SNI      string   `json:"sni"`
 	Interval int      `json:"interval"`
 	Probes   int      `json:"probes"`
@@ -194,8 +196,14 @@ func (c *Config) Validate() error {
 			c.Method = "https"
 		}
 	}
-	if c.Method != "tcp" && c.Method != "https" {
-		return errors.New("метод проверки должен быть tcp или https")
+	if c.Method == "xray" {
+		if (c.Source != "3x-ui" && c.Source != "standalone") || !validTag(c.Outbound) || (c.Kind != "vless" && c.Kind != "vless-vision" && c.Kind != "grpc" && c.Kind != "xhttp") {
+			return errors.New("выберите исходящее VLESS REALITY")
+		}
+		c.Probes = 1
+		c.Regions = nil
+	} else if (c.Method != "tcp" && c.Method != "https") || c.Source != "" || c.Outbound != "" {
+		return errors.New("проверьте метод и источник проверки")
 	}
 	if c.Kind == "web" && c.Method != "https" {
 		return errors.New("для Telegram WEB выберите HTTPS")
@@ -217,6 +225,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Probes < 1 || c.Probes > 50 || c.Interval < 1 || c.Interval > 1440 {
 		return errors.New("укажите 1–50 точек и интервал от 1 до 1440 минут")
+	}
+	if c.Method == "xray" {
+		return nil
 	}
 	if len(c.Regions) == 0 {
 		c.Regions = []string{"RU"}
@@ -251,7 +262,7 @@ type locationKey struct {
 
 // Estimate is the maximum scheduled probes in a rolling hour, excluding manual runs.
 func (c Config) Estimate() int {
-	if c.Paused || c.Interval <= 0 {
+	if c.Method == "xray" || c.Paused || c.Interval <= 0 {
 		return 0
 	}
 	return ((60 + c.Interval - 1) / c.Interval) * c.Probes * len(c.Regions)
@@ -259,6 +270,12 @@ func (c Config) Estimate() int {
 
 func Duplicate(c Config, existing []Service) bool {
 	for _, s := range existing {
+		if c.Method == "xray" {
+			if s.Method == "xray" && s.Source == c.Source && s.Outbound == c.Outbound {
+				return true
+			}
+			continue
+		}
 		if s.Host == c.Host && s.Port == c.Port && s.Kind == c.Kind && s.SNI == c.SNI && s.Method == c.Method {
 			return true
 		}

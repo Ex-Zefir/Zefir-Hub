@@ -154,11 +154,11 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		}
 	case "settings":
 		a := h.d.Settings
-		if json.Unmarshal(data, &a) != nil || a.Interval < 5 || a.Interval > 3600 || a.Detail < 5 || a.Detail > 86400 || a.Days < 1 || a.Days > 365 || a.Budget < 0 || a.Budget > 100000 || a.Group > 0 || a.Group < -(1<<52) {
+		if json.Unmarshal(data, &a) != nil || a.Interval < 5 || a.Interval > 3600 || a.Detail < 5 || a.Detail > 86400 || a.Days < 1 || a.Days > 365 || a.XrayParallel < 1 || a.XrayParallel > 4 || a.Budget < 0 || a.Budget > 100000 || a.Group > 0 || a.Group < -(1<<52) {
 			return nil, bad
 		}
 		old := h.d.Settings
-		if !owner && (old.Group != a.Group || old.AllowPaid != a.AllowPaid || old.Budget != a.Budget) {
+		if !owner && (old.XrayParallel != a.XrayParallel || old.Group != a.Group || old.AllowPaid != a.AllowPaid || old.Budget != a.Budget) {
 			return nil, denied
 		}
 		h.d.Settings = a
@@ -166,7 +166,21 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 			h.revokePending()
 		}
 		h.audit(fmt.Sprintf("Настройки изменены · %d", u))
+	case "xraySources":
+		if !owner || chat != 0 || h.Demo {
+			return nil, denied
+		}
+		sources := checks.XraySources()
+		h.mu.Unlock()
+		for i := range sources {
+			sources[i].Inspect()
+		}
+		h.mu.Lock()
+		return bytesOf(sources), nil
 	case "saveService", "addMany":
+		if s != nil && s.Method == "xray" && !owner {
+			return nil, denied
+		}
 		list := h.list()
 		if action == "saveService" {
 			var a checks.Config
@@ -186,6 +200,20 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		list = slices.DeleteFunc(list, func(v checks.Service) bool { return v.ID == p.ID })
 		for i := range p.Items {
 			c := &p.Items[i]
+			c.Method = strings.ToLower(strings.TrimSpace(c.Method))
+			if c.Method == "xray" {
+				if !owner || action != "saveService" || h.Demo {
+					return nil, denied
+				}
+				if s == nil || s.Method != "xray" || c.Source != s.Source || c.Outbound != s.Outbound || c.Host != s.Host || c.Port != s.Port || c.SNI != s.SNI || c.Kind != s.Kind {
+					if chat != 0 {
+						return nil, denied
+					}
+					if err := checks.BindXray(c); err != nil {
+						return nil, err
+					}
+				}
+			}
 			if e := c.Validate(); e != nil {
 				return nil, e
 			}
@@ -215,6 +243,9 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		result = M{"added": len(dirty), "id": dirty[0]}
 		h.audit(fmt.Sprintf("Сохранено сервисов · %d · %d", len(dirty), u))
 	case "deleteService":
+		if s != nil && s.Method == "xray" && !owner {
+			return nil, denied
+		}
 		if h.inPlan(p.ID) {
 			return nil, bad
 		}
@@ -331,6 +362,9 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 	default:
 		return nil, bad
 	}
+	if len(dirty) > 0 || action == "settings" {
+		h.xray.Changed()
+	}
 	h.persist(dirty...)
 	return bytesOf(result), nil
 }
@@ -387,16 +421,35 @@ func (h *Hub) alert(id, text string, on bool) {
 		}
 	}()
 }
+func (h *Hub) xraySnapshot() ([]checks.Config, int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var cfg []checks.Config
+	for id, s := range h.services {
+		if s.Method == "xray" && (!s.Paused || h.running[id]) {
+			cfg = append(cfg, s.Config)
+		}
+	}
+	return cfg, h.d.Settings.XrayParallel
+}
 func (h *Hub) launch(s *checks.Service) {
 	h.running[s.ID] = true
 	id, c, a := s.ID, s.Config, h.d.Settings
 	go func() {
 		ctx, cancel := context.WithTimeout(h.ctx, 3*time.Minute)
 		defer cancel()
-		r := h.gp.Check(ctx, c, a.Budget, a.AllowPaid)
+		var r []checks.Result
+		if c.Method == "xray" {
+			r = h.xray.Check(ctx, c)
+		} else {
+			r = h.gp.Check(ctx, c, a.Budget, a.AllowPaid)
+		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		delete(h.running, id)
+		if c.Method == "xray" && (c.Paused || h.services[id] == nil || h.services[id].Paused) {
+			h.xray.Changed()
+		}
 		if s := h.services[id]; s != nil && reflect.DeepEqual(s.Config, c) {
 			for _, e := range s.Apply(r, h.d.Settings.Days) {
 				h.alert("s:"+id+":"+e.Region, c.Name+" · сеть · "+e.Region, e.Open)

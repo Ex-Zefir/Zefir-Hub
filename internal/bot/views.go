@@ -174,8 +174,11 @@ func (s *screen) services(p int) {
 	if len(nav) > 0 {
 		k = append(k, nav)
 	}
+	if s.owner() {
+		k = append(k, row{s.mini("Xray-core · настроить в Mini App", "#services")})
+	}
 	k = append(k, row{s.btn("＋ Добавить", "add", ""), s.btn("Импорт", "import", "")}, s.nav())
-	s.show(fmt.Sprintf("Сервисы · %d\nТолько сетевая доступность входа. Прохождение трафика через прокси не проверяется.\n\n%s", len(list), s.budget(0)), k)
+	s.show(fmt.Sprintf("Сервисы · %d\nGlobalping проверяет вход, Xray-core — HTTPS через исходящее.\n\n%s", len(list), s.budget(0)), k)
 }
 
 func endpoint(c checks.Config) string {
@@ -200,6 +203,10 @@ func (s *screen) target(action, arg string) {
 		}
 		s.show("Запрошена проверка сети · "+c.Name+"\nОбновите результат через несколько секунд.", keyboard{{s.btn("Показать результат", "service", id)}, s.nav()})
 	case "edit":
+		if c.Method == "xray" {
+			s.show("Выберите исходящее в Mini App.", keyboard{{s.mini("Сервисы", "#services")}, s.nav()})
+			return
+		}
 		s.editService(c)
 	case "pause":
 		v := c.Config
@@ -241,13 +248,16 @@ func (s *screen) target(action, arg string) {
 		s.show(body, keyboard{{s.btn("‹ Сервис", "service", id)}, s.nav()})
 	default:
 		body := fmt.Sprintf("%s %s\n%s · ID %s\n%s · %s\n%s\n\nКаждые %d мин · %d точек на регион\nПубличная карточка · %s\nПоследний замер · %s", dot(c.State()), c.Name, checks.Label(c.State()), id, c.Kind, strings.ToUpper(c.Method), endpoint(c.Config), c.Interval, c.Probes, yes(c.Public), date(c.Last))
+		if c.Method == "xray" {
+			body = fmt.Sprintf("%s %s\n%s · ID %s\nXray-core · %s · %s\n%s\n\nHTTPS с VPS панели каждые %d мин\nПубличная карточка · %s\nПоследний замер · %s", dot(c.State()), c.Name, checks.Label(c.State()), id, c.Source, c.Kind, endpoint(c.Config), c.Interval, yes(c.Public), date(c.Last))
+		}
 		if c.Paused {
 			body += "\n⏸ Расписание приостановлено"
 		}
 		if s.data.Running[id] {
 			body += "\nВыполняется проверка"
 		}
-		if len(c.Results) == 0 {
+		if len(c.Results) == 0 && c.Method != "xray" {
 			body += "\n" + strings.Join(c.Regions, ", ")
 		}
 		for _, r := range c.Results {
@@ -271,6 +281,10 @@ func (s *screen) target(action, arg string) {
 		pause := "Приостановить"
 		if c.Paused {
 			pause = "Возобновить"
+		}
+		if c.Method == "xray" && !s.owner() {
+			s.show(body, keyboard{{s.btn("Проверить", "check", id), s.btn("История", "history", id)}, s.nav()})
+			return
 		}
 		s.show(body, keyboard{
 			{s.btn("Проверить сеть", "check", id), s.btn("Обновить", "service", id)},
@@ -315,11 +329,7 @@ func (s *screen) rebootMenu(p int) {
 		k = append(k, nav)
 	}
 	k = append(k, row{s.btn("Отдельные серверы", "singles", strconv.Itoa(a/pageSize))})
-	title := "Выберите группу или сервер для перезагрузки."
-	if len(groups) == 0 {
-		title = "Выберите сервер для перезагрузки."
-	}
-	s.showReboot(title, k)
+	s.showReboot("", k)
 }
 
 func (s *screen) rebootServers(p, back int) {

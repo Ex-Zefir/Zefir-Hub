@@ -431,6 +431,9 @@ func (c *Client) Check(ctx context.Context, cfg Config, budget int, allowPaid bo
 	if err := cfg.Validate(); err != nil {
 		return []Result{{State: "unknown", Note: err.Error(), At: time.Now().Unix()}}
 	}
+	if cfg.Method == "xray" {
+		return []Result{{State: "unknown", Note: "Требуется локальная проверка Xray-core", At: time.Now().Unix()}}
+	}
 	out := make([]Result, len(cfg.Regions))
 	var wg sync.WaitGroup
 	for i, region := range cfg.Regions {

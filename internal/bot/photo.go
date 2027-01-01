@@ -29,7 +29,10 @@ func (b *Bot) sendRebootPhoto(ctx context.Context, chat, thread int64, text stri
 	if len(b.rebootPhoto) == 0 || !fitsCaption(text) {
 		return 0, errors.New("не удалось подготовить баннер перезагрузки")
 	}
-	fields := map[string]string{"chat_id": strconv.FormatInt(chat, 10), "caption": text}
+	fields := map[string]string{"chat_id": strconv.FormatInt(chat, 10)}
+	if text != "" {
+		fields["caption"] = text
+	}
 	if chat > 0 {
 		fields["protect_content"] = "true"
 	}
@@ -93,6 +96,11 @@ func (s *screen) showReboot(text string, keys keyboard) bool {
 		// Avoid retries after ambiguous network failures. Never log the token,
 		// the chat ID or Telegram's raw response.
 		log.Printf("telegram sendPhoto /reboot: %v, показываем текстовое меню", err)
+	}
+	// Text-only menus need a title. Photo edits keep the empty caption
+	// to clear the previous screen's prompt when navigating back.
+	if !s.photo && text == "" {
+		text = "Перезагрузка VPS"
 	}
 	return s.show(text, keys)
 }

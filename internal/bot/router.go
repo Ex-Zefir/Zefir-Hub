@@ -61,9 +61,9 @@ type state struct {
 	Owner    int64
 	Admins   []int64
 	Settings struct {
-		Budget, Interval, Days, Detail int
-		Group                          int64
-		AllowPaid                      bool
+		Budget, Interval, Days, Detail, XrayParallel int
+		Group                                        int64
+		AllowPaid                                    bool
 	}
 	Quota         checks.Quota
 	Contacts      map[int64]string

@@ -19,6 +19,7 @@ import (
 	"time"
 	"zefir/internal/agent"
 	"zefir/internal/bot"
+	"zefir/internal/checks"
 )
 
 //go:embed web/*.css web/*.js web/*.html web/*.svg web/*.jpg web/*.webp
@@ -87,6 +88,9 @@ func Serve(ctx context.Context, c Config) error {
 	}
 	if c.Demo {
 		h.seed()
+	} else {
+		h.xray = checks.NewXrayPool(ctx, h.xraySnapshot)
+		defer func() { cancel(); h.xray.Wait() }()
 	}
 	srv := http.Server{Handler: h.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 160 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	done := make(chan error, 1)
