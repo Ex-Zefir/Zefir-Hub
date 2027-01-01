@@ -196,6 +196,7 @@ func (s *screen) bindMessage(id int64, err error) bool {
 		}
 	}
 	s.msg = id
+	s.bot.ExpireReply(s.chat, id)
 	for key, v := range s.pending {
 		v.message = id
 		v.photo, v.thread = s.photo, s.thread
@@ -244,6 +245,7 @@ func (b *Bot) handle(ctx context.Context, u update) {
 			s.ack(cb, "Кнопка недоступна")
 			return
 		}
+		s.ctx = context.WithValue(ctx, originKey{}, origin{from: cb.From, title: m.Chat.Title})
 		s.actor = cb.From.ID
 		s.chat = m.Chat.ID
 		s.msg = m.ID
@@ -295,6 +297,9 @@ func (b *Bot) handle(ctx context.Context, u update) {
 				return
 			}
 			action = cmd
+			if !s.group() && cmd != "" {
+				defer b.removeCommand(ctx, s.chat, m.ID)
+			}
 			arg = strings.TrimSpace(body[len(word):])
 			if s.group() && action == "chatid" {
 				// Bootstrap an allowlisted chat without leaking any configuration
@@ -321,7 +326,9 @@ func (b *Bot) handle(ctx context.Context, u update) {
 		}
 		if !s.group() && containsSecret(body) {
 			// Best effort deletion of a link pasted by mistake. Never echo it.
-			_ = b.call(ctx, "deleteMessage", payload{"chat_id": s.chat, "message_id": m.ID}, nil)
+			if !strings.HasPrefix(body, "/") || action == "" {
+				b.removeCommand(ctx, s.chat, m.ID)
+			}
 			_, _ = b.Send(ctx, s.chat, "Ссылки, пароли и ключи вводите только в защищённой форме панели. Для импорта откройте /import, для установки агента — /ssh.")
 			return
 		}
@@ -343,6 +350,9 @@ func (b *Bot) handle(ctx context.Context, u update) {
 		return
 	}
 	if u.Callback == nil {
+		if s.group() && action == "reboot" {
+			defer b.removeCommand(ctx, s.chat, u.Message.ID)
+		}
 		if !s.group() {
 			delete(b.dialogs, s.actor)
 		}

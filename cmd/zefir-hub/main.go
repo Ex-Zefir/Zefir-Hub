@@ -13,7 +13,7 @@ import (
 	"zefir/internal/hub"
 )
 
-var version = "v0.6.5"
+var version = "v0.6.6"
 
 func env(k, d string) string {
 	if s := os.Getenv("ZEFIR_" + k); s != "" {

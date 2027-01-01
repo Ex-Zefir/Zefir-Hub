@@ -47,6 +47,11 @@ main.public{max-width:896px}
 
 .card{border:1px solid var(--stroke);border-top-color:#dbfaff36;border-radius:25px;padding:22px;background:linear-gradient(125deg,#152532e8,#101724e6);backdrop-filter:blur(19px);box-shadow:inset 0 1px 1px #deffff08,0 12px 32px #0001;min-width:0;overflow-wrap:anywhere}
 .dashboard,.split{display:grid;gap:18px;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr)}
+@media(min-width:981px){
+ .overview-lists>div,.overview-lists .card,.overview-lists .item{display:flex;flex-direction:column;min-width:0}
+ .overview-lists .card,.overview-lists .item{flex:1 0 auto;justify-content:center}
+ .overview-lists .card>button{align-self:center}
+}
 .hero{display:flex;flex-direction:column;padding:22px;gap:12px}
 .intro{flex:1;position:relative;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:16px;min-height:clamp(240px,23vw,288px);padding:8px}
 .hero h1{font-size:clamp(44px,4.6vw,60px);font-weight:700;letter-spacing:-.055em;line-height:1.04}

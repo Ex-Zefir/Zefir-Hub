@@ -532,6 +532,9 @@ func (s *screen) prepareReboot(n *node) {
 	}
 }
 func (s *screen) finishReboot(action, t string) {
+	if action == "confirm" {
+		s.bot.holdReply(s.chat, s.msg)
+	}
 	if err := s.call(action, payload{"ticket": t}, nil); err != nil {
 		s.failure(err)
 		return

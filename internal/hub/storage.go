@@ -100,7 +100,10 @@ type database struct {
 	Contacts map[int64]string
 	Release  release
 }
-type session struct{ User, Expires int64 }
+type session struct {
+	User, Expires int64
+	Mini          bool
+}
 type Hub struct {
 	xui         xuiSettings
 	xuiRevision uint64
@@ -161,6 +164,10 @@ func open(ctx context.Context, c Config) (*Hub, error) {
 	}
 	h.edits = make(chan updateMsg, 128)
 	h.tg = bot.New(c.Telegram, c.URL, rebootPhoto, h.dispatch)
+	if err := h.tg.RestoreCleanup(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	budget := 240
 	if c.Globalping != "" {
 		budget = 480

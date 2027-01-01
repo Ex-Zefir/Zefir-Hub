@@ -428,8 +428,9 @@ func TestPrivateFormsAndSecrets(t *testing.T) {
 	}
 	f.command(101, 101, "/add")
 	f.command(101, 101, "Москва")
+	beforeSecret := f.deleted
 	f.command(101, 101, "vless://DO-NOT-LOG@host")
-	if f.deleted != 1 || strings.Contains(f.last().Text, "DO-NOT-LOG") {
+	if f.deleted != beforeSecret+1 || strings.Contains(f.last().Text, "DO-NOT-LOG") {
 		t.Fatal("secret handling")
 	}
 	f.command(101, 101, "service.example.net")

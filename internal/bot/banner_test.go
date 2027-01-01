@@ -80,7 +80,7 @@ func TestBannerFallback(t *testing.T) {
 				Body: io.NopCloser(strings.NewReader(`{"ok":false,"error_code":400}`))}, nil
 		})
 		f.command(101, 101, "/start")
-		if !slices.Equal(methods, []string{"sendRichMessage", "sendMessage"}) || len(f.writes) != 1 {
+		if !slices.Equal(methods, []string{"sendRichMessage", "sendMessage", "deleteMessage"}) || len(f.writes) != 1 {
 			t.Fatalf("unexpected delivery attempts: %v", methods)
 		}
 		got := f.last()
@@ -112,7 +112,7 @@ func TestBannerFallback(t *testing.T) {
 		m := msg(102, -1001, "/reboot")
 		m.Thread, m.Topic = 37, true
 		f.b.handle(t.Context(), update{Message: m})
-		if !slices.Equal(methods, []string{"sendPhoto", "sendMessage"}) || len(f.writes) != 1 {
+		if !slices.Equal(methods, []string{"sendPhoto", "sendMessage", "deleteMessage"}) || len(f.writes) != 1 {
 			t.Fatalf("unexpected delivery attempts: %v", methods)
 		}
 		got := f.last()
@@ -140,7 +140,7 @@ func TestBannerFallback(t *testing.T) {
 			return nil, errors.New("connection lost after sending the request")
 		})
 		f.command(102, -1001, "/reboot")
-		if !slices.Equal(methods, []string{"sendPhoto"}) || len(f.b.actions) != 0 {
+		if !slices.Equal(methods, []string{"sendPhoto", "deleteMessage"}) || len(f.b.actions) != 0 {
 			t.Fatalf("network failure retried or left active buttons: %v", methods)
 		}
 	})

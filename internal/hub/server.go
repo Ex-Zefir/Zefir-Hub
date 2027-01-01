@@ -145,18 +145,18 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
-func (h *Hub) session(r *http.Request) int64 {
+func (h *Hub) session(r *http.Request) session {
 	c, e := r.Cookie("hub_session")
 	if e != nil {
-		return 0
+		return session{}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	a := h.sessions[hash(c.Value)]
 	if a.Expires > now() && h.role(a.User) {
-		return a.User
+		return a
 	}
-	return 0
+	return session{}
 }
 func (h *Hub) auth(w http.ResponseWriter, r *http.Request) {
 	var a struct {
@@ -187,7 +187,7 @@ func (h *Hub) auth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := token()
-	h.sessions[hash(t)] = session{u, now() + 12*3600}
+	h.sessions[hash(t)] = session{User: u, Expires: now() + 12*3600, Mini: a.InitData != "" && a.Code == "" && !h.Demo}
 	cookie := &http.Cookie{Name: "hub_session", Value: t, Path: "/", HttpOnly: true, Secure: !h.Demo, SameSite: http.SameSiteLaxMode, MaxAge: 43200}
 	if a.InitData != "" && a.Code == "" && !h.Demo {
 		cookie.Partitioned = true
@@ -202,7 +202,8 @@ func (h *Hub) routes() http.Handler {
 	mux.HandleFunc("GET /api/public", func(w http.ResponseWriter, r *http.Request) { write(w, 200, h.public()) })
 	mux.HandleFunc("POST /api/auth", h.auth)
 	mux.HandleFunc("POST /api/action/{action}", func(w http.ResponseWriter, r *http.Request) {
-		u := h.session(r)
+		auth := h.session(r)
+		u := auth.User
 		if u == 0 {
 			write(w, 401, M{"error": "Войдите через Telegram"})
 			return
@@ -224,7 +225,11 @@ func (h *Hub) routes() http.Handler {
 			write(w, 200, M{})
 			return
 		}
-		v, e := h.dispatch(r.Context(), u, 0, 0, a, data)
+		ctx := r.Context()
+		if auth.Mini {
+			ctx = bot.MiniAppContext(ctx)
+		}
+		v, e := h.dispatch(ctx, u, 0, 0, a, data)
 		reply(w, v, e)
 	})
 	mux.HandleFunc("POST "+agent.EnrollPath, func(w http.ResponseWriter, r *http.Request) {

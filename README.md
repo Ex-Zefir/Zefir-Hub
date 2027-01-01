@@ -162,7 +162,7 @@ go run ./cmd/zefir-hub demo
 go test ./...
 go vet ./...
 bash deploy/install_test.sh
-go run ./cmd/release -out dist -version v0.6.5 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.6.5.json
+go run ./cmd/release -out dist -version v0.6.6 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.6.6.json
 bash dist/install.sh --from "file://$PWD/dist" --check
 ```
 

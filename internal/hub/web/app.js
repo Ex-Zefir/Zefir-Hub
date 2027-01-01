@@ -141,10 +141,10 @@ function overview(){
  </div>
  ${a.length?`<section class="incidents card"><div class="row"><h2>${ico('alert')} Открытые инциденты</h2><a href="#history">Журнал ${ico('arrow')}</a></div>${a.slice(0,4).map(v=>`<div class="row item"><b>${esc(v.text)}</b><small>${ts(v.at)}</small></div>`).join('')}</section>`:''}
  <div class="ribbon row"><div class="mini">${ico('cloud')} Globalping</div><div class="quota"><span>${num(st.quota.used)} из ${num(st.settings.budget)} тестов за час</span>${bar(st.quota.used*100/Math.max(1,st.settings.budget))}</div>${btn('prefs','Лимиты','','prefs')}</div>
- <div class="split"><div>${section('Доступность',btn('services','Все сервисы','ghost','arrow'))}
- <div class="card">${st.services.slice(0,6).map(s=>`<div class="item"><div class="row"><button class="listname" data-action="service" data-id="${esc(s.id)}">${esc(s.name)}</button>${badge(state(s),s.paused?'Пауза':ms(s)?num(ms(s))+' мс':'')}</div>${track(s.history,60)}</div>`).join('')||btn('addService','Добавить сервис','','add')}</div></div>
+ <div class="split overview-lists"><div>${section('Доступность',btn('services','Все сервисы','ghost','arrow'))}
+ <div class="card">${st.services.map(s=>`<div class="item"><div class="row"><button class="listname" data-action="service" data-id="${esc(s.id)}">${esc(s.name)}</button>${badge(state(s),s.paused?'Пауза':ms(s)?num(ms(s))+' мс':'')}</div>${track(s.history,60)}</div>`).join('')||btn('addService','Добавить сервис','','add')}</div></div>
  <div>${section('Серверы',btn('nodes','Все VPS','ghost','arrow'))}
- <div class="card">${st.nodes.slice(0,6).map(n=>`<div class="item"><div class="row"><button class="listname" data-action="node" data-id="${esc(n.id)}">${esc(n.name)}</button>${badge(online(n)?'up':'unknown',online(n)?'CPU '+num(n.report.cpu)+'%':'Не на связи')}</div>${bar(n.report.cpu,n.report.cpu>90?'down':'up')}<div class="sub">${size(n.report.rxRate)}/с ↓ · ${size(n.report.txRate)}/с ↑</div></div>`).join('')||btn('addNode','Подключить VPS','','add')}</div></div></div>`
+ <div class="card">${st.nodes.map(n=>`<div class="item"><div class="row"><button class="listname" data-action="node" data-id="${esc(n.id)}">${esc(n.name)}</button>${badge(online(n)?'up':'unknown',online(n)?'CPU '+num(n.report.cpu)+'%':'Не на связи')}</div>${bar(n.report.cpu,n.report.cpu>90?'down':'up')}<div class="sub">${size(n.report.rxRate)}/с ↓ · ${size(n.report.txRate)}/с ↑</div></div>`).join('')||btn('addNode','Подключить VPS','','add')}</div></div></div>`
 }
 
 const ram=r=>r.memTotal?(1-r.memAvail/r.memTotal)*100:0

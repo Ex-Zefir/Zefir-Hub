@@ -366,7 +366,18 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		dirty = []string{p.ID}
 		h.audit(fmt.Sprintf("Отключён VPS %s · %d", m.Name, u))
 	case "reboot", "confirm", "cancel":
-		return h.reboot(action, u, chat, msg, m, p.Ticket)
+		pending := h.tickets[p.Ticket]
+		result, err := h.reboot(action, u, chat, msg, m, p.Ticket)
+		if err == nil && action == "confirm" && u != h.Owner && h.Telegram != "" {
+			if b := pending.Plan; b != nil {
+				if b.Op == "reboot" && !b.Done {
+					h.tg.NotifyReboot(h.ctx, ctx, h.Owner, u, chat, fmt.Sprintf("📁 %s · %d VPS", b.Name, len(b.Steps)), b.Started)
+				}
+			} else if n := h.d.Machines[pending.NodeID]; n != nil && n.Job != nil {
+				h.tg.NotifyReboot(h.ctx, ctx, h.Owner, u, chat, "🖥 "+n.Name, n.Job.Accepted)
+			}
+		}
+		return result, err
 	case "updateAgent":
 		return h.startUpgrade(m, p.Version, chat, data)
 	case "fingerprint", "install":
@@ -394,7 +405,7 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 }
 func (h *Hub) login(u int64) string {
 	t := token()
-	h.links[hash(t)] = session{u, now() + 60}
+	h.links[hash(t)] = session{User: u, Expires: now() + 60}
 	return h.URL + "/#login=" + t
 }
 func (h *Hub) contact(u int64, err error) {

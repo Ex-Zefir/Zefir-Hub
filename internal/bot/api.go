@@ -26,6 +26,7 @@ import (
 type Dispatcher func(ctx context.Context, userID, chatID, messageID int64, action string, data json.RawMessage) (json.RawMessage, error)
 
 type Bot struct {
+	cleanup     cleanupQueue
 	token       string
 	panel       string
 	rebootPhoto []byte
@@ -92,14 +93,17 @@ type user struct {
 	ID       int64  `json:"id"`
 	Bot      bool   `json:"is_bot"`
 	Username string `json:"username"`
+	First    string `json:"first_name"`
+	Last     string `json:"last_name"`
 }
 type message struct {
 	ID   int64 `json:"message_id"`
 	Date int64 `json:"date"`
 	From user  `json:"from"`
 	Chat struct {
-		ID   int64  `json:"id"`
-		Type string `json:"type"`
+		ID    int64  `json:"id"`
+		Type  string `json:"type"`
+		Title string `json:"title"`
 	} `json:"chat"`
 	Sender  json.RawMessage `json:"sender_chat"`
 	Forward json.RawMessage `json:"forward_origin"`
@@ -272,7 +276,11 @@ func (b *Bot) show(ctx context.Context, chatID, messageID, thread int64, text st
 }
 
 func (b *Bot) Send(ctx context.Context, chatID int64, text string) (int64, error) {
-	return b.show(ctx, chatID, 0, 0, text, nil, "")
+	id, err := b.show(ctx, chatID, 0, 0, text, nil, "")
+	if err == nil {
+		b.ExpireReply(chatID, id)
+	}
+	return id, err
 }
 func (b *Bot) Edit(ctx context.Context, chatID, messageID int64, text string) error {
 	if messageID <= 0 {
@@ -317,6 +325,7 @@ func (b *Bot) Run(ctx context.Context) {
 	if b.token == "" || b.dispatch == nil {
 		return
 	}
+	go b.cleanupLoop(ctx)
 	var offset int64
 	delay := time.Second
 	for ctx.Err() == nil {

@@ -196,6 +196,9 @@ func (h *Hub) deliverEdits(ctx context.Context) {
 				}
 				err = edit(m)
 			}
+			if !m.transient {
+				h.tg.ExpireReply(m.chat, m.id)
+			}
 			if err != nil && !m.transient {
 				_, _ = h.tg.Send(ctx, m.chat, m.text)
 			}

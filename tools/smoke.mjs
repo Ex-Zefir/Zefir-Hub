@@ -51,6 +51,26 @@ try{
  await resize(1360,960);await call('Page.navigate',{url})
  await wait('!!document.querySelector(".stats")')
  await snap('overview')
+ for(const [width,services,nodes] of [[1360,9,7],[1000,7,10],[1360,8,8],[390,9,7],[320,7,10]]){
+  await resize(width,960)
+  const layout=await js(`(()=>{
+   const saved=st
+   const expand=(items,n)=>Array.from({length:n},(_,i)=>({...items[i%items.length],id:String(i),name:'VPS '+(i+1)}))
+   const root=document.createElement('div')
+   try{
+    st={...saved,services:expand(saved.services,${services}),nodes:expand(saved.nodes,${nodes})}
+    root.innerHTML=overview()
+    app.append(root)
+    const [a,b]=root.querySelectorAll('.overview-lists .card')
+    const left=a.getBoundingClientRect(),right=b.getBoundingClientRect()
+    return [a.querySelectorAll('.item').length,b.querySelectorAll('.item').length,
+      innerWidth>980 ? left.top===right.top&&left.bottom===right.bottom : left.bottom<=right.top,
+      root.scrollWidth<=root.clientWidth+1]
+   }finally{root.remove();st=saved}
+  })()`)
+  assert.deepEqual(layout,[services,nodes,true,true],'overview at '+width)
+ }
+ await resize(1360,960)
  await js("location.hash='prefs'")
  await wait("!!document.querySelector('[name=xrayParallel]')")
  assert.equal(await js("document.querySelector('[name=xrayParallel]').value"),'1')
