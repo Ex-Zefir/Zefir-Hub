@@ -189,6 +189,7 @@ type step struct {
 	Since, Sent                                  int64
 }
 type batch struct {
+	Started                      int64
 	Name, Op, Status             string
 	User, Chat, Message, Created int64
 	Width                        int
@@ -344,8 +345,12 @@ func (h *Hub) confirmBatch(j job, t int64) (json.RawMessage, error) {
 		}
 	}
 	h.d.Batch = j.Plan
+	h.d.Batch.Started = t
 	h.batchNote("Запрос подтверждён")
 	h.advance(t)
+	if b := h.d.Batch; b.Op == "reboot" && !b.Done {
+		h.sendBatchText(b.rebootText(t))
+	}
 	h.persist()
 	return bytesOf(M{"status": h.d.Batch.Status}), nil
 }
@@ -371,12 +376,23 @@ func (h *Hub) batchNote(detail string) {
 		b.Status += "\nОшибки: " + strings.Join(failed, ", ")
 	}
 	h.audit(b.Status)
+	text := b.Status
+	if b.Op == "reboot" {
+		if !b.Done {
+			return
+		}
+		text = b.rebootText(now())
+	}
+	h.sendBatchText(text)
+}
+func (h *Hub) sendBatchText(text string) {
+	b := h.d.Batch
 	if b.Done && b.Chat == 0 && h.Telegram != "" && h.role(b.User) {
-		go h.tg.Notify(h.ctx, b.User, b.Status)
+		go h.tg.Notify(h.ctx, b.User, text)
 	}
 	if b.Chat != 0 && b.Message != 0 && h.Telegram != "" && h.role(b.User) && (b.Chat > 0 || b.Chat == h.d.Settings.Group) {
 		select {
-		case h.edits <- updateMsg{b.Chat, b.Message, b.Status}:
+		case h.edits <- updateMsg{b.Chat, b.Message, text, !b.Done}:
 		default:
 		}
 	}

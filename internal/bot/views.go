@@ -107,7 +107,9 @@ func (s *screen) pageWithSuffix(action string, page, total int, suffix string) (
 func (s *screen) alerts(p int) {
 	s.events("alerts", "⚠️ Открытые инциденты", p, s.data.Alerts)
 }
-func (s *screen) audit(p int) { s.events("audit", "Журнал операций", p, s.data.Audit) }
+func (s *screen) audit(p int) {
+	s.events("audit", "📋 Журнал операций", p, s.data.Audit)
+}
 func (s *screen) events(action, title string, p int, events []struct {
 	Text string
 	At   int64
@@ -178,7 +180,7 @@ func (s *screen) services(p int) {
 		k = append(k, row{s.mini("Xray-core · настроить в Mini App", "#services")})
 	}
 	k = append(k, row{s.btn("＋ Добавить", "add", ""), s.btn("Импорт", "import", "")}, s.nav())
-	s.show(fmt.Sprintf("Сервисы · %d\nGlobalping проверяет вход, Xray-core — HTTPS через исходящее.\n\n%s", len(list), s.budget(0)), k)
+	s.show(fmt.Sprintf("📡 Сервисы · %d\n\n%s", len(list), s.budget(0)), k)
 }
 
 func endpoint(c checks.Config) string {
@@ -344,7 +346,7 @@ func (s *screen) rebootServers(p, back int) {
 		k = append(k, nav)
 	}
 	k = append(k, row{s.btn("‹ К выбору", "reboots", parent)})
-	title := "Выберите сервер для перезагрузки"
+	title := "🖥 Отдельные серверы"
 	if len(list) == 0 {
 		title = "Нет доступных серверов."
 	}
@@ -353,7 +355,7 @@ func (s *screen) rebootServers(p, back int) {
 
 func (s *screen) nodes(p int) {
 	list := s.data.Nodes
-	title := fmt.Sprintf("Серверы · %d", len(list))
+	title := fmt.Sprintf("🖥 Серверы · %d", len(list))
 	if len(list) == 0 {
 		title = "VPS пока не зарегистрированы."
 	}
@@ -524,7 +526,7 @@ func (s *screen) prepareReboot(n *node) {
 		s.failure(errors.New("запрос не создан"))
 		return
 	}
-	body := fmt.Sprintf("Перезагрузить VPS «%s»?\n\nИнициатор · ID %d\nВсе службы временно прервут работу. Подтвердить может только инициатор в течение 60 секунд. Затем повторная команда на этот VPS будет заблокирована на 5 минут.", n.Name, s.actor)
+	body := fmt.Sprintf("🔄 %s\nПерезагрузить VPS? Связь прервётся.\n\n⏳ 60 секунд · ID %d\nПовтор через 5 минут", n.Name, s.actor)
 	if !s.show(body, keyboard{{s.btn("Перезагрузить", "confirm", result.Ticket), s.btn("Отмена", "cancel", result.Ticket)}}) {
 		_ = s.call("cancel", payload{"ticket": result.Ticket}, nil)
 	}
@@ -535,7 +537,7 @@ func (s *screen) finishReboot(action, t string) {
 		return
 	}
 	if action == "cancel" {
-		s.show("Перезагрузка отменена.", nil)
+		s.show("↩️ Перезагрузка отменена.", nil)
 		return
 	}
 	// The hub owns subsequent edits, including the accepted status and recovery

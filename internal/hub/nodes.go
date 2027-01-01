@@ -279,8 +279,9 @@ func (h *Hub) reboot(action string, u, chat, msg int64, n *machine, ticket strin
 }
 
 type updateMsg struct {
-	chat, id int64
-	text     string
+	chat, id  int64
+	text      string
+	transient bool
 }
 
 func (h *Hub) progress(m *machine, phase string, done bool) {
@@ -290,9 +291,12 @@ func (h *Hub) progress(m *machine, phase string, done bool) {
 	}
 	text := fmt.Sprintf("%s · инициатор %d\n%s", m.Name, j.User, phase)
 	h.audit(text)
-	if j.Chat != 0 && j.Message != 0 && h.Telegram != "" {
+	if (done || j.Sent == 0) && j.Chat != 0 && j.Message != 0 && h.Telegram != "" {
+		if !done {
+			phase = ""
+		}
 		select {
-		case h.edits <- updateMsg{j.Chat, j.Message, text}:
+		case h.edits <- updateMsg{j.Chat, j.Message, singleRebootText(m, now(), phase), !done}:
 		default:
 		}
 	}

@@ -9,7 +9,7 @@ on:
       - 'tools/menu*_smoke.py'
       - 'deploy/install*.sh'
       - 'deploy/menu-*.sh'
-      - 'deploy/signatures/v0.6.2.json'
+      - 'deploy/signatures/v0.6.3.json'
 
 permissions:
   contents: read
@@ -40,7 +40,7 @@ jobs:
           go vet ./...
           go test ./...
           bash deploy/install_test.sh
-          go run ./cmd/release -out dist -version v0.6.2 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.6.2.json
+          go run ./cmd/release -out dist -version v0.6.3 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.6.3.json
           (cd dist && sha256sum -c SHA256SUMS)
           bash -n dist/install.sh
           bash dist/install.sh --check --from "file://$PWD/dist"
@@ -48,11 +48,11 @@ jobs:
         if: matrix.scenario == 'upgrade'
         run: |
           set -euo pipefail
-          test "$(git rev-parse 'v0.6.1^{commit}')" = cfdf13b194e2dd17a293837be139a1fde8e07386
+          test "$(git rev-parse 'v0.6.2^{commit}')" = 4347b22e851790e04618e7da0329ff29cc14f5df
           mkdir "$RUNNER_TEMP/previous"
-          git archive v0.6.1 | tar -xf - -C "$RUNNER_TEMP/previous"
+          git archive v0.6.2 | tar -xf - -C "$RUNNER_TEMP/previous"
           cd "$RUNNER_TEMP/previous"
-          go run ./cmd/release -out "$GITHUB_WORKSPACE/dist-old" -version v0.6.1 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.6.1.json
+          go run ./cmd/release -out "$GITHUB_WORKSPACE/dist-old" -version v0.6.2 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.6.2.json
       - name: Restrict the test services to loopback in this disposable VM
         env:
           VM: ${{ runner.environment }}

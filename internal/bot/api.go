@@ -135,7 +135,17 @@ type command struct {
 	Description string `json:"description"`
 }
 
+var errUnchanged = errors.New("сообщение уже обновлено")
+
 type apiError struct{ code, retry int }
+
+func RetryAfter(err error) time.Duration {
+	var e *apiError
+	if errors.As(err, &e) && e.retry > 0 {
+		return time.Duration(e.retry) * time.Second
+	}
+	return 0
+}
 
 func (e *apiError) Error() string { return fmt.Sprintf("Telegram API, код %d", e.code) }
 
@@ -171,10 +181,11 @@ func (b *Bot) request(ctx context.Context, method, contentType string, raw []byt
 	}
 	defer resp.Body.Close()
 	var env struct {
-		OK         bool            `json:"ok"`
-		Code       int             `json:"error_code"`
-		Result     json.RawMessage `json:"result"`
-		Parameters struct {
+		Description string          `json:"description"`
+		OK          bool            `json:"ok"`
+		Code        int             `json:"error_code"`
+		Result      json.RawMessage `json:"result"`
+		Parameters  struct {
 			Retry int `json:"retry_after"`
 		} `json:"parameters"`
 	}
@@ -184,6 +195,9 @@ func (b *Bot) request(ctx context.Context, method, contentType string, raw []byt
 	if !env.OK || resp.StatusCode != http.StatusOK {
 		if env.Code == 0 {
 			env.Code = resp.StatusCode
+		}
+		if (method == "editMessageText" || method == "editMessageCaption") && env.Code == 400 && strings.Contains(env.Description, "message is not modified") {
+			return errUnchanged
 		}
 		return &apiError{env.Code, env.Parameters.Retry}
 	}
@@ -268,12 +282,18 @@ func (b *Bot) Edit(ctx context.Context, chatID, messageID int64, text string) er
 	// point to a text-only menu (older versions, restricted chats, long plans).
 	if fitsCaption(text) {
 		_, err := b.caption(ctx, chatID, messageID, text, nil)
+		if errors.Is(err, errUnchanged) {
+			return nil
+		}
 		var refusal *apiError
 		if !errors.As(err, &refusal) || refusal.code != http.StatusBadRequest {
 			return err
 		}
 	}
 	_, err := b.show(ctx, chatID, messageID, 0, text, nil, "")
+	if errors.Is(err, errUnchanged) {
+		return nil
+	}
 	return err
 }
 func (b *Bot) Notify(ctx context.Context, chatID int64, text string) error {

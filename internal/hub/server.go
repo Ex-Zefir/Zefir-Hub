@@ -43,18 +43,7 @@ func (h *Hub) start(ctx context.Context) {
 		return
 	}
 	go h.prepareAgentInstallers(ctx)
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case m := <-h.edits:
-				if h.tg.Edit(ctx, m.chat, m.id, m.text) != nil {
-					_, _ = h.tg.Send(ctx, m.chat, m.text)
-				}
-			}
-		}
-	}()
+	go h.deliverEdits(ctx)
 	go h.tg.Run(ctx)
 	go func() {
 		for {

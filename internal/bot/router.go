@@ -207,7 +207,7 @@ func (s *screen) bindMessage(id int64, err error) bool {
 func (s *screen) failure(err error) {
 	if s.group() {
 		// The group sees no backend details, host addresses, or diagnostics.
-		s.show("Действие не выполнено. Проверьте доступность VPS и срок подтверждения.", nil)
+		s.show("⚠️ Проверьте доступ к VPS и срок подтверждения.", nil)
 		return
 	}
 	s.show("Не удалось выполнить действие. "+clampText(err.Error(), 300), keyboard{s.nav()})
@@ -478,10 +478,12 @@ func (s *screen) route(action, arg string) {
 			if v.Panel {
 				label += " (панель, последней)"
 			}
-			names = append(names, label)
+			names = append(names, "▫️ "+label)
 		}
-		body := "Перезагрузить группу «" + plan.Plan.Name + "»?\n" + strings.Join(names, "\n")
-		if plan.Plan.Width == 0 {
+		body := "🔄 " + plan.Plan.Name + " · перезагрузить?\n\n" + strings.Join(names, "\n") + "\n"
+		if plan.Plan.Width == 1 {
+			body += "\nПо очереди"
+		} else if plan.Plan.Width == 0 {
 			body += "\nОдновременно"
 		} else {
 			body += fmt.Sprintf("\nПо %d за раз", plan.Plan.Width)
@@ -491,7 +493,7 @@ func (s *screen) route(action, arg string) {
 		} else {
 			body += " · остановиться при ошибке"
 		}
-		body += "\nПодтвердите за 60 секунд."
+		body += "\n⏳ 60 секунд · связь временно прервётся"
 		// Never ask the user to confirm a batch if any target would be hidden.
 		if len(utf16.Encode([]rune(body))) > 3600 {
 			cancel()
@@ -552,16 +554,16 @@ func (s *screen) route(action, arg string) {
 }
 
 func (s *screen) home() {
-	title := fmt.Sprintf("Сводка · %s\n\n", s.data.Version)
+	title := fmt.Sprintf("Zefir Hub · %s\n\n", s.data.Version)
 	if len(s.data.Alerts) == 0 {
-		title += "🟢 Открытых инцидентов нет"
+		title += "🟢 Нет инцидентов"
 	} else {
-		title += fmt.Sprintf("⚠️ Открытые инциденты · %d", len(s.data.Alerts))
+		title += fmt.Sprintf("⚠️ Активные инциденты · %d", len(s.data.Alerts))
 		for _, a := range s.data.Alerts[:min(3, len(s.data.Alerts))] {
 			title += "\n• " + clampText(a.Text, 115)
 		}
 	}
-	title += fmt.Sprintf("\n\nСервисы · %d    VPS · %d\n%s", len(s.data.Services), len(s.data.Nodes), s.budget(0))
+	title += fmt.Sprintf("\n\n📡 Сервисы · %d\n🖥 VPS · %d\n🌐 Globalping · %d/%d за час", len(s.data.Services), len(s.data.Nodes), s.data.Quota.Used, s.data.Settings.Budget)
 	k := keyboard{
 		{s.mini("Открыть Mini App", ""), s.btn("Вход в браузере", "login", "")},
 		{s.btn("Инциденты", "alerts", "0"), s.btn("Обновить", "menu", "")},

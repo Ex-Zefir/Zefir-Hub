@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 )
 
@@ -79,10 +80,14 @@ func (b *Bot) caption(ctx context.Context, chat, id int64, text string, keys key
 		keys = keyboard{}
 	}
 	var sent message
-	err := b.call(ctx, "editMessageCaption", payload{
+	p := payload{
 		"chat_id": chat, "message_id": id, "caption": text,
 		"reply_markup": payload{"inline_keyboard": keys},
-	}, &sent)
+	}
+	if title, _, ok := strings.Cut(text, "\n"); ok && title != "" {
+		p["caption_entities"] = []payload{{"type": "bold", "offset": 0, "length": len(utf16.Encode([]rune(title)))}}
+	}
+	err := b.call(ctx, "editMessageCaption", p, &sent)
 	return sent.ID, err
 }
 

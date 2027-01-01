@@ -1,0 +1,25 @@
+{
+  "version": "v0.6.3",
+  "repo": "Ex-Zefir/Zefir-Hub",
+  "publicKey": "+PfyKoCTwo3wC16eSaG2b7RAHb4kMELVpCmTlozkU00=",
+  "binaries": {
+    "zefir-agent-linux-amd64": {
+      "sha256": "8339a5ec93a935d5869af7d2edb971f6bef6d52bdac11893fbf6c4f7ae7150b6",
+      "signature": "9/EZFFiVyY9zK2lG9Oj5h2S5m7LvaPUAD39JRNuDjMdlsWsjVn89UNF9piYgDuF5N7pnYyL4FFtGItPHnpvkDg=="
+    },
+    "zefir-agent-linux-arm64": {
+      "sha256": "570591471a4b01211fc323e3bac264d05fcfb0d71c39e31cc93f89498135c76b",
+      "signature": "5iEXsVQrCSRwOT7RV4hjjfA91LqEfAaIIEH/o81UBU5zFxAteSnT08d1mKY2RkRTk+GM4aSTcApJnGMssLeZCg=="
+    },
+    "zefir-hub-linux-amd64": {
+      "sha256": "4454d63fc7d3b969bf5871cbac590dd06de86edfaf3eabec866773c976c3811d",
+      "signature": "VbjtdI7FqfVUb84w75nukju2GDf9EsqsRcLl5jJuCUB6J8RPZSbZksLVXdtYGt+hfq/ha3ITsvrFGzWFSeTXAw=="
+    },
+    "zefir-hub-linux-arm64": {
+      "sha256": "b13a8ea2993c641c260b047f50571047aafaaa8cc0c49ceb7de3e7eb4da3a998",
+      "signature": "vyj6tI16Sty2epeU/XL/rBG+wlcRvWBN/kNyIK5SlcQxOalf7HAkfgsCSaLC0cyROOeopyPX5eP4zT/ZJCuzBQ=="
+    }
+  },
+  "installerSHA256": "0b92dcf5bddab0c456b1fb6384ff8f06d6c037ae944de2af2830a94b4e14554d",
+  "signature": "rma+r6v+wSItoIQw1kadi3yPTRjp2llcxt4MhH3t75vMNrPXI8RXwobijfU/NSsEsyVtAocJi5e46DNOCeR5Dg=="
+}
