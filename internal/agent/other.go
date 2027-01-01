@@ -8,6 +8,8 @@ import (
 	"os"
 )
 
+func configureControl([]string) error { return onlyLinux }
+
 var onlyLinux = errors.New("для работы службы требуется Linux")
 
 func serve(string) error               { return onlyLinux }

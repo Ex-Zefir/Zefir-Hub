@@ -51,6 +51,12 @@ func checkID(path, id string) error {
 }
 
 func Run(args []string) error {
+	if len(args) > 0 && args[0] == "--control-allow" {
+		return configureControl(args[1:])
+	}
+	if len(args) == 1 && args[0] == "--local-control" {
+		return helper(args[0])
+	}
 	if len(args) > 0 && args[0] == "--menu-state" {
 		return menuState(args[1:])
 	}

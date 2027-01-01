@@ -75,6 +75,7 @@ type machine struct {
 	Job                         *job
 }
 type job struct {
+	Plan                                           *batch
 	ID, NodeID, Boot, Phase                        string
 	User, Chat, Message, Requested, Accepted, Sent int64
 }
@@ -84,6 +85,10 @@ type event struct {
 	Text string `json:"text"`
 }
 type database struct {
+	Groups   []collection
+	Orders   map[string][]string
+	Bindings map[string]binding
+	Batch    *batch
 	Schema   int
 	Admins   []int64
 	Settings Settings
@@ -96,6 +101,7 @@ type database struct {
 }
 type session struct{ User, Expires int64 }
 type Hub struct {
+	hostBoot string
 	Config
 	mu              sync.Mutex
 	db              *bolt.DB
@@ -139,7 +145,7 @@ func open(ctx context.Context, c Config) (*Hub, error) {
 	if e != nil {
 		return nil, e
 	}
-	h := &Hub{Config: c, db: db, ctx: ctx, services: map[string]*checks.Service{}, running: map[string]bool{}, sessions: map[string]session{}, links: map[string]session{}, tickets: map[string]job{}, gp: checks.NewClient(c.Globalping), exit: make(chan struct{}), sshLimit: make(chan struct{}, 2)}
+	h := &Hub{hostBoot: localBoot(), Config: c, db: db, ctx: ctx, services: map[string]*checks.Service{}, running: map[string]bool{}, sessions: map[string]session{}, links: map[string]session{}, tickets: map[string]job{}, gp: checks.NewClient(c.Globalping), exit: make(chan struct{}), sshLimit: make(chan struct{}, 2)}
 	h.edits = make(chan updateMsg, 128)
 	h.tg = bot.New(c.Telegram, c.URL, h.dispatch)
 	budget := 240
@@ -439,7 +445,7 @@ func (h *Hub) list() []checks.Service {
 	for _, s := range h.services {
 		a = append(a, *s)
 	}
-	sort.Slice(a, func(i, j int) bool { return a[i].Name < a[j].Name })
+	sort.Slice(a, func(i, j int) bool { return earlier(h.d.Orders["services"], a[i].ID, a[j].ID, a[i].Name, a[j].Name) })
 	return a
 }
 func (h *Hub) snapshot(u int64) json.RawMessage {
@@ -449,7 +455,9 @@ func (h *Hub) snapshot(u int64) json.RawMessage {
 		view.Agent = h.agentView(n)
 		nodes = append(nodes, view)
 	}
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
+	sort.Slice(nodes, func(i, j int) bool {
+		return earlier(h.d.Orders["nodes"], nodes[i].ID, nodes[j].ID, nodes[i].Name, nodes[j].Name)
+	})
 	alerts := []event{}
 	for _, a := range h.d.Alerts {
 		alerts = append(alerts, a)
@@ -461,7 +469,7 @@ func (h *Hub) snapshot(u int64) json.RawMessage {
 	}
 	quota := h.gp.Quota()
 	quota.Budget = h.d.Settings.Budget
-	return bytesOf(M{"version": h.Version, "user": u, "owner": h.Owner, "admins": h.d.Admins, "settings": h.d.Settings, "nodes": nodes, "alerts": alerts, "audit": h.d.Audit, "quota": quota, "services": services, "release": h.d.Release, "url": h.URL, "contacts": h.d.Contacts, "demo": h.Demo, "running": h.running, "repo": h.Repo})
+	return bytesOf(M{"groups": h.d.Groups, "bindings": h.d.Bindings, "batch": h.d.Batch, "panelNode": h.panelNode(), "version": h.Version, "user": u, "owner": h.Owner, "admins": h.d.Admins, "settings": h.d.Settings, "nodes": nodes, "alerts": alerts, "audit": h.d.Audit, "quota": quota, "services": services, "release": h.d.Release, "url": h.URL, "contacts": h.d.Contacts, "demo": h.Demo, "running": h.running, "repo": h.Repo})
 }
 func (h *Hub) public() json.RawMessage {
 	h.mu.Lock()

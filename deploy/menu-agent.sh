@@ -54,7 +54,7 @@ agent_replace() (
     local marker=/etc/zefir-agent/.menu-removed unit=zefir-agent.service units=/etc/systemd/system
     local previous current dir nonce cmd item pid enabled=0 changed=0 done_ok=0
     local -a sockets=(zefir-agent-observer.socket)
-    local -a files=(zefir-agent.service zefir-agent-observer.socket zefir-agent-observer@.service zefir-agent-reboot.socket zefir-agent-reboot@.service)
+    local -a files=(zefir-agent.service zefir-agent-observer.socket zefir-agent-observer@.service zefir-agent-reboot.socket zefir-agent-reboot@.service zefir-agent-control.socket zefir-agent-control@.service)
     for cmd in runuser timeout flock; do
         command -v "$cmd" >/dev/null || die "Для работы с агентом требуется $cmd."
     done
@@ -115,7 +115,7 @@ agent_replace() (
     if [[ $mode == restore ]]; then agent_state recover "$previous"; fi
     current=$(agent_state inspect "$previous") || die 'Не удалось определить рабочую версию. Дождитесь завершения обновления через панель.'
     [[ $bundle_version =~ ^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ && $current =~ ^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$ ]] || die 'Нужен выпуск с версией vX.Y.Z.'
-    if [[ $mode == update && $current == "$bundle_version" ]]; then
+    if [[ $mode == update && $current == "$bundle_version" && $previous == "$bundle_version" ]]; then
         printf 'Агент %s уже установлен.\n' "$current"
         return 0
     fi
@@ -135,6 +135,7 @@ agent_replace() (
     if [[ $mode == restore ]]; then
         "$bin" --restore-units
         if [[ -f $units/zefir-agent-reboot.socket ]]; then sockets+=(zefir-agent-reboot.socket); fi
+        if [[ -f $units/zefir-agent-control.socket ]]; then sockets+=(zefir-agent-control.socket); fi
         systemctl daemon-reload
         systemctl enable --now "${sockets[@]}"
         systemctl enable "$unit"

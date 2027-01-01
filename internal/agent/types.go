@@ -33,7 +33,14 @@ type EnrollResponse struct {
 	Interval int    `json:"interval"`
 }
 
+type Control struct {
+	ID, Boot, Target, Op string
+	Expires              int64
+}
 type Report struct {
+	Control     bool      `json:"control,omitempty"`
+	ControlID   string    `json:"controlId,omitempty"`
+	ControlOK   bool      `json:"controlOK,omitempty"`
 	ID          string    `json:"id"`
 	BootID      string    `json:"bootId"`
 	Hostname    string    `json:"hostname"`
@@ -83,6 +90,7 @@ type Service struct {
 }
 
 type Directive struct {
+	Control    *Control `json:"control,omitempty"`
 	Interval   int      `json:"interval"`
 	Units      []string `json:"units"`
 	Containers []string `json:"containers"`

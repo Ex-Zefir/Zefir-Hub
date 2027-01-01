@@ -179,12 +179,16 @@ func (h *Hub) report(r agent.Report, key string, poll bool) (agent.Directive, er
 	if busyAgent(n) {
 		h.agentDirective(n, r, poll, &out, t)
 	}
+	if h.serviceReply(n, r, &out, poll, t) {
+		h.persist(dirty...)
+		return out, nil
+	}
 	if j := n.Job; j != nil {
 		switch {
 		case j.Boot != r.BootID:
-			if !poll {
+			if !poll && h.bootVerified(n, j) {
 				if n.servicesReady(r.Services) {
-					h.progress(n, "ОС перезапущена, агент на связи. Контролируемые службы в норме.", true)
+					h.progress(n, bootOK, true)
 				} else if j.Phase != "boot" {
 					j.Phase = "boot"
 					h.progress(n, "ОС запущена. Ожидаю восстановления служб.", false)
@@ -242,6 +246,9 @@ func (h *Hub) reboot(action string, u, chat, msg int64, n *machine, ticket strin
 		if action == "cancel" {
 			return bytesOf(M{"status": "Отменено"}), nil
 		}
+		if j.Plan != nil {
+			return h.confirmBatch(j, t)
+		}
 		n = h.d.Machines[j.NodeID]
 		if n == nil || j.Boot != n.Report.BootID {
 			return nil, errors.New("состояние VPS изменилось")
@@ -256,7 +263,7 @@ func (h *Hub) reboot(action string, u, chat, msg int64, n *machine, ticket strin
 	if busyAgent(n) {
 		return nil, errors.New("идёт обновление агента")
 	}
-	if n.Job != nil || n.Cool > t {
+	if n.Job != nil || n.Cool > t || h.inPlan(n.ID) {
 		return nil, errors.New("перезагрузка уже запрошена или действует блокировка 5 минут")
 	}
 	if action == "reboot" {
@@ -278,6 +285,9 @@ type updateMsg struct {
 
 func (h *Hub) progress(m *machine, phase string, done bool) {
 	j := m.Job
+	if h.batchProgress(m, j, phase, done) {
+		return
+	}
 	text := fmt.Sprintf("%s · инициатор %d\n%s", m.Name, j.User, phase)
 	h.audit(text)
 	if j.Chat != 0 && j.Message != 0 && h.Telegram != "" {
@@ -318,6 +328,7 @@ func (h *Hub) tick(t int64) {
 			n.Last = t
 		}
 		if n.Code != "" && n.Expires <= t {
+			h.forget(id)
 			delete(h.d.Machines, id)
 			changed = true
 			continue
@@ -338,6 +349,9 @@ func (h *Hub) tick(t int64) {
 				changed = true
 			}
 		}
+	}
+	if h.advance(t) {
+		changed = true
 	}
 	if changed {
 		h.persist()

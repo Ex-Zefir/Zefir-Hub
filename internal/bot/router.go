@@ -51,6 +51,10 @@ type node struct {
 	}
 }
 type state struct {
+	Groups []struct {
+		ID, Name string
+		Nodes    []string
+	}
 	Version  string
 	Owner    int64
 	Admins   []int64
@@ -387,7 +391,7 @@ func (s *screen) command(cmd, arg string) {
 }
 
 func (s *screen) route(action, arg string) {
-	if s.group() && !slices.Contains([]string{"reboots", "reboot", "cancel", "confirm", "close"}, action) {
+	if s.group() && !slices.Contains([]string{"reboots", "reboot", "batch", "batches", "cancel", "confirm", "close"}, action) {
 		return
 	}
 	if !s.group() && !isFormAction(action) {
@@ -413,6 +417,60 @@ func (s *screen) route(action, arg string) {
 		s.editService(nil)
 	case "register":
 		s.configure("register", "")
+	case "batches":
+		a, z, nav := s.page("batches", page, len(s.data.Groups))
+		var k keyboard
+		for _, g := range s.data.Groups[a:z] {
+			if len(g.Nodes) > 0 {
+				k = append(k, row{s.btn(g.Name, "batch", g.ID)})
+			}
+		}
+		if len(nav) > 0 {
+			k = append(k, nav)
+		}
+		k = append(k, row{s.btn("Назад", "reboots", "0")})
+		s.show("Выберите группу VPS", k)
+	case "batch":
+		var plan struct {
+			Ticket string
+			Plan   struct {
+				Name  string
+				Steps []struct {
+					Name  string
+					Panel bool
+				}
+				Width    int
+				Continue bool
+			}
+		}
+		if err := s.call("batch", payload{"groups": []string{arg}, "op": "reboot"}, &plan); err != nil {
+			s.failure(err)
+			return
+		}
+		var names []string
+		for _, v := range plan.Plan.Steps {
+			label := v.Name
+			if v.Panel {
+				label += " (панель, последней)"
+			}
+			names = append(names, label)
+		}
+		body := "Перезагрузить группу «" + plan.Plan.Name + "»?\n" + strings.Join(names, "\n")
+		if plan.Plan.Width == 0 {
+			body += "\nОдновременно"
+		} else {
+			body += fmt.Sprintf("\nПо %d за раз", plan.Plan.Width)
+		}
+		if plan.Plan.Continue {
+			body += " · продолжить при ошибке"
+		} else {
+			body += " · остановиться при ошибке"
+		}
+		if len([]rune(body)) > 3600 {
+			s.show("Слишком много серверов для подтверждения в чате. Откройте панель.", nil)
+			return
+		}
+		s.show(body+"\nПодтвердите за 60 секунд.", keyboard{{s.btn("Перезагрузить", "confirm", plan.Ticket), s.btn("Отмена", "cancel", plan.Ticket)}})
 	case "vps", "reboots":
 		s.nodes(page, action == "reboots")
 	case "node", "editnode", "deletenode", "removeNode", "metrics", "reboot":

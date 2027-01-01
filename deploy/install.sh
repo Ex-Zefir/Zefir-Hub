@@ -341,7 +341,7 @@ remove_service() {
     else
         exec 9</etc/zefir-agent
         flock -n 9 || die 'Уже выполняется установка или обновление агента.'
-        for role in observer reboot; do
+        for role in observer reboot control; do
             socket="$name-$role.socket"
             helper="$name-$role@.service"
             if [[ ! -e $units/$socket && ! -L $units/$socket && ! -e $units/$helper && ! -L $units/$helper ]]; then continue; fi

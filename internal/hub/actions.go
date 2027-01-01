@@ -29,7 +29,7 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		return nil, denied
 	}
 	group := chat < 0
-	if group && (chat != h.d.Settings.Group || !slices.Contains([]string{"state", "reboot", "confirm", "cancel"}, action)) {
+	if group && (chat != h.d.Settings.Group || !slices.Contains([]string{"state", "batch", "reboot", "confirm", "cancel"}, action)) {
 		return nil, denied
 	}
 	owner := u == h.Owner
@@ -60,6 +60,15 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 	var result any = M{}
 	var dirty []string
 	switch action {
+	case "collection", "order", "bind":
+		if !owner {
+			return nil, denied
+		}
+		if err := h.organize(action, data); err != nil {
+			return nil, err
+		}
+	case "batch":
+		return h.prepareBatch(u, chat, msg, data)
 	case "state":
 		if group {
 			var list []M
@@ -68,7 +77,19 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 					list = append(list, M{"id": n.ID, "name": n.Name})
 				}
 			}
-			return bytesOf(M{"nodes": list}), nil
+			slices.SortFunc(list, func(a, b M) int {
+				if earlier(h.d.Orders["nodes"], a["id"].(string), b["id"].(string), a["name"].(string), b["name"].(string)) {
+					return -1
+				}
+				return 1
+			})
+			groups := []M{}
+			for _, g := range h.d.Groups {
+				if len(g.Nodes) > 0 {
+					groups = append(groups, M{"ID": g.ID, "Name": g.Name, "Nodes": g.Nodes})
+				}
+			}
+			return bytesOf(M{"nodes": list, "groups": groups}), nil
 		}
 		return h.snapshot(u), nil
 	case "history":
@@ -194,10 +215,14 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		result = M{"added": len(dirty), "id": dirty[0]}
 		h.audit(fmt.Sprintf("Сохранено сервисов · %d · %d", len(dirty), u))
 	case "deleteService":
+		if h.inPlan(p.ID) {
+			return nil, bad
+		}
 		if s == nil {
 			return nil, missing
 		}
 		h.clearAlerts("s:" + p.ID + ":")
+		h.forget(p.ID)
 		delete(h.services, p.ID)
 		dirty = []string{p.ID}
 		h.audit(fmt.Sprintf("Удалён сервис %s · %d", s.Name, u))
@@ -234,6 +259,9 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		result = M{"id": n.ID, "code": code, "command": h.installCommand(code), "expires": n.Expires}
 		h.audit(fmt.Sprintf("Выдан код подключения для %s · %d", n.Name, u))
 	case "node":
+		if h.inPlan(p.ID) {
+			return nil, bad
+		}
 		if m == nil {
 			return nil, missing
 		}
@@ -274,10 +302,11 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		if busyAgent(m) {
 			return nil, errors.New("идёт обновление агента")
 		}
-		if m.Job != nil {
+		if m.Job != nil || h.inPlan(p.ID) {
 			return nil, errors.New("идёт перезагрузка")
 		}
 		h.clearAlerts("n:" + p.ID + ":")
+		h.forget(p.ID)
 		delete(h.d.Machines, p.ID)
 		dirty = []string{p.ID}
 		h.audit(fmt.Sprintf("Отключён VPS %s · %d", m.Name, u))
@@ -295,6 +324,9 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		}
 		return h.ssh(ctx, r, action == "install")
 	case "versions", "update", "rollback":
+		if action != "versions" && h.activeBatch() {
+			return nil, bad
+		}
 		return h.versions(ctx, action, p.Version)
 	default:
 		return nil, bad

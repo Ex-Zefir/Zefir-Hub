@@ -111,6 +111,9 @@ func localBackup(dir, version string) error {
 		if raw := b.Get([]byte("data")); raw != nil && (json.Unmarshal(raw, &data) != nil || data.Schema != 1) {
 			return errors.New("несовместимая версия базы панели")
 		}
+		if data.Batch != nil && !data.Batch.Done {
+			return errors.New("дождитесь завершения групповой операции")
+		}
 		for _, m := range data.Machines {
 			if m == nil || busyAgent(m) || m.Job != nil {
 				return errors.New("дождитесь завершения операций с VPS")

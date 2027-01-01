@@ -29,6 +29,8 @@ func helper(mode string) error {
 		return errors.New("неверный пользователь службы")
 	}
 	switch mode {
+	case "--local-control":
+		return controlHelper()
 	case "--local-observer":
 		return dockerSnapshot()
 	case "--local-reboot":

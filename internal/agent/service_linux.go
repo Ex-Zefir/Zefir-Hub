@@ -50,6 +50,8 @@ func work(ctx context.Context, c config, events *json.Encoder) error {
 	ready := false
 	api := newEndpoint(c.Panel, c.Token)
 	var r Report
+	var resultID string
+	var resultOK bool
 	var current Directive
 	current.Interval = c.Interval
 	prev := snapshot()
@@ -66,6 +68,9 @@ func work(ctx context.Context, c config, events *json.Encoder) error {
 		if !started.Before(nextReport) || r.ID == "" {
 			r, err = collect(ctx, c, current, api.link, &prev)
 			r.CanUpdate = events != nil
+			r.ControlID, r.ControlOK = resultID, resultOK
+			info, statErr := os.Stat(controlSocket)
+			r.Control = statErr == nil && info.Mode()&os.ModeSocket != 0
 			if events != nil && !ready {
 				r.UpdateID = os.Getenv("ZEFIR_UPDATE_ID")
 				r.UpdateError = os.Getenv("ZEFIR_UPDATE_ERROR")
@@ -98,6 +103,11 @@ func work(ctx context.Context, c config, events *json.Encoder) error {
 			nextReport = started
 		}
 		current = d
+		if d.Control != nil && d.Reboot == nil && d.Update == nil && d.Control.ID != resultID {
+			resultID = d.Control.ID
+			resultOK = requestControl(ctx, d.Control)
+			nextReport = started
+		}
 		if err := api.runJob(ctx, stateDir+"/last-reboot.json", r, d.Reboot, requestReboot); err != nil {
 			log.Println("Перезагрузка:", err)
 		}

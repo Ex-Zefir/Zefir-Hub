@@ -32,9 +32,18 @@ try{
  await resize(1360,960);await call('Page.navigate',{url})
  await wait('!!document.querySelector(".stats")')
  await snap('overview')
+ await js("location.hash='groups'");await wait('!!document.querySelector("main [data-action=collection]")')
+ await js("document.querySelector('main [data-action=collection]').click();dlg.querySelector('[name=name]').value='Example';dlg.querySelector('[name=item_node0]').checked=true;dlg.querySelector('[name=item_srv0]').checked=true;dlg.querySelector('form').requestSubmit()")
+ await wait("!dlg.open&&app.innerText.includes('Example')")
+ await js("document.querySelector('main [data-action=rebootGroup]').click()")
+ await wait("dlg.innerText.includes('Подтвердите за 60 секунд')");await js("dlg.close()")
+ await js("location.hash='nodes'");await wait("!!document.querySelector('main [data-action=order]')")
+ const old=await js("st.nodes[0].id")
+ await js("document.querySelector('main [data-action=order]').click();dlg.querySelector('[data-move=down]').click();dlg.querySelector('form').requestSubmit()")
+ await wait("!dlg.open&&st.nodes[0].id!=="+JSON.stringify(old))
  for(const w of [1360,390,320]){
  await resize(w,w===1360?960:844)
- for(const name of ['home','services','nodes','people','history','prefs','versions','public']){
+ for(const name of ['home','services','nodes','groups','people','history','prefs','versions','public']){
  await js("location.hash='"+name+"'");await delay(140)
  if(w===390&&['home','nodes','public'].includes(name))await snap('mobile-'+name)
  if(w===1360&&name==='public')await snap('public')

@@ -22,8 +22,8 @@ const ago=t=>!t?'Нет отчётов':sec()-t<60?'только что':sec()-t
 const size=n=>{let i=0;while(n>=1024&&i<4){i++;n/=1024}return num(n)+' '+['Б','КиБ','МиБ','ГиБ','ТиБ'][i]}
 const labels={up:'Сеть доступна',partial:'Частичная доступность',down:'Сеть недоступна',unknown:'Нет данных'}
 const kinds={'vless-vision':'VLESS · TCP Vision',vless:'VLESS · TCP / RAW',grpc:'VLESS · gRPC',xhttp:'VLESS · XHTTP','mt-ee':'MTProxy · Fake TLS','mt-dd':'MTProxy · dd',mt:'MTProxy',web:'Telegram WEB'}
-const pages={home:'Обзор',services:'Сервисы',nodes:'Серверы',history:'Журнал',prefs:'Настройки',people:'Доступ',versions:'Обновления'}
-const pageIcon=k=>({nodes:'server',services:'pulse'}[k]||k)
+const pages={home:'Обзор',services:'Сервисы',nodes:'Серверы',groups:'Группы',history:'Журнал',prefs:'Настройки',people:'Доступ',versions:'Обновления'}
+const pageIcon=k=>({groups:'cloud',nodes:'server',services:'pulse'}[k]||k)
 const btn=(a,t,c='',i='',id='')=>`<button type="button" class="${c}" data-action="${a}" data-id="${esc(id)}" aria-label="${esc(t||i)}">${i?ico(i):''}${esc(t)}</button>`
 const badge=(s,t)=>`<span class="badge ${s}"><i class="dot"></i>${esc(t||labels[s])}</span>`
 const logo=`<a href="#home" class="logo" aria-label="Zefir.ink Hub"></a>`
@@ -87,7 +87,7 @@ function cards(services,privateView){
  <div class="sub">${privateView?esc(kinds[s.kind])+' · ':''}${esc(s.method.toUpperCase())} · ${ago(s.last)}${privateView&&s.public?' · На сайте':''}</div>
  ${track(s.history)}<div class="row"><small>Последние 48 проверок</small><b>${ms(s)?num(ms(s))+' мс':'—'}</b></div>
  ${list(s.results).map(r=>`<div class="state-row">${badge(r.state,r.region)}<small>${r.ok} из ${r.total} точек · ${r.ms?num(r.ms)+' мс':'—'}</small></div>`).join('')}
- ${privateView?`<div class="actions rule">${btn('service','Подробнее','','',s.id)}${st.running[s.id]?'<small>Проверка…</small>':btn('check','Проверить','ghost','versions',s.id)}</div>`:''}
+ ${privateView?`<div class="actions rule">${btn('service','Подробнее','','',s.id)}${btn('editService','Изменить','ghost','',s.id)}${st.running[s.id]?'<small>Проверка…</small>':btn('check','Проверить','ghost','versions',s.id)}</div>`:''}
  </article>`).join('')}</div>`
 }
 function publicPage(){
@@ -151,15 +151,74 @@ function nodes(){
  ${n.last?`<div class="nums rule"><div>CPU <b>${num(r.cpu)}%</b>${bar(r.cpu)}</div><div>Память <b>${num(ram(r))}%</b>${bar(ram(r),'pink')}</div>
  <div>Приём <b>${size(r.rxRate)}/с</b></div><div>Передача <b>${size(r.txRate)}/с</b></div></div>${chart(n.history)}`:''}
  ${agentLine(n)}
- <div class="actions rule">${btn('node','Подробнее','','',n.id)}${yes&&!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузка','danger','',n.id):''}</div></div>`
+ <div class="actions rule">${btn('node','Подробнее','','',n.id)}${btn('editNode','Изменить','ghost','',n.id)}${yes&&!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузка','danger','',n.id):''}</div></div>`
  }).join('')}</div>`:empty('Подключите первый VPS через SSH или установочной командой.')
 }
 function nav(part=false){
- return Object.entries(pages).slice(0,part?4:7).map(([k,v])=>`${k==='prefs'?'<div class="eyebrow">Управление</div>':''}<a href="#${k}" class="${active===k?'sel':''}">${ico(pageIcon(k))}${v}${!part&&k==='home'&&st.alerts.length?'<small>'+st.alerts.length+'</small>':''}</a>`).join('')
+ return Object.entries(pages).slice(0,part?4:8).map(([k,v])=>`${k==='prefs'?'<div class="eyebrow">Управление</div>':''}<a href="#${k}" class="${active===k?'sel':''}">${ico(pageIcon(k))}${v}${!part&&k==='home'&&st.alerts.length?'<small>'+st.alerts.length+'</small>':''}</a>`).join('')
+}
+const opLabels={reboot:'Перезагрузить VPS',start:'Запустить',stop:'Остановить',restart:'Перезапустить'}
+const groupList=()=>list(st.groups)
+const targets=n=>[...list(n.units).map(x=>'systemd:'+x),...list(n.containers).map(x=>'docker:'+x)]
+const optionsFor=kind=>kind==='groups'?groupList().map(g=>({id:g.ID,name:g.Name})):st[kind]
+const checkedRows=(items,selected=[])=>items.map(v=>box('item_'+v.id,esc(v.name),list(selected).includes(v.id))).join('')
+const selectedRows=(items,d)=>items.filter(v=>d['item_'+v.id]).map(v=>v.id)
+function groupView(){
+ const b=st.batch
+ const progress=b?`<div class="card block"><h2>${b.Done?'Последняя операция':'Выполняется'}</h2><p style="white-space:pre-line">${esc(b.Status)}</p>${b.Steps.map(s=>`<div class="row item"><b>${esc(s.Name)} ${esc(s.Target)}</b><small>${esc(s.Detail||({queued:'В очереди',running:'Запуск',skipped:'Пропущено',ok:'Готово',failed:'Ошибка'})[s.State])}</small></div>`).join('')}</div>`:''
+ const cards=groupList().map(g=>{
+ const nodes=st.nodes.filter(n=>list(g.Nodes).includes(n.id)),services=st.services.filter(s=>list(g.Services).includes(s.id))
+ return `<details class="card block" data-group="${g.ID}" ${collapsed.has(g.ID)?'':'open'}>
+ <summary style="cursor:pointer"><b>${esc(g.Name)}</b> · ${nodes.length} VPS · ${services.length} сервисов</summary>
+ <p class="low">${g.Width===1?'Последовательно':g.Width?'По '+g.Width+' за раз':'Одновременно'} · ${g.Continue?'Продолжить':'Остановить'} при ошибке</p>
+ ${nodes.map(n=>`<div class="row item">${btn('node',n.name+(n.id===st.panelNode?' · Панель':''),'ghost','server',n.id)}${badge(online(n)?'up':'down',online(n)?'На связи':'Нет связи')}</div>`).join('')}
+ ${services.map(s=>`<div class="row item">${btn('service',s.name,'ghost','pulse',s.id)}<small>${esc(st.bindings?.[s.id]?.Target||'Без привязки')}</small></div>`).join('')}
+ <div class="actions rule">${nodes.length?btn('rebootGroup','Перезагрузить VPS','danger','',g.ID):''}${admin()&&services.length?btn('restartGroup','Перезапустить сервисы','','',g.ID):''}${admin()?btn('collection','Изменить','ghost','prefs',g.ID)+btn('dropGroup','Удалить','ghost','',g.ID):''}</div></details>`
+ }).join('')
+ return progress+'<div class="actions rule">'+btn('multi','Выбрать группы')+btn('someNodes','Выбрать VPS')+'</div><br>'+(cards||empty('Создайте общую группу серверов и сервисов.'))
+}
+const collapsed=new Set()
+document.addEventListener('toggle',e=>{const id=e.target.dataset?.group;if(id){if(e.target.open)collapsed.delete(id);else collapsed.add(id)}},true)
+function groupForm(id){
+ const g=groupList().find(v=>v.ID===id)||{}
+ modal('Группа',field('name','Название',g.Name||'','text','required')+field('width','VPS за раз · 1 последовательно, 0 все сразу',g.Width??1,'number','min=0 max=100 required')+box('proceed','Продолжать остальные при ошибке',g.Continue)+'<h3>Серверы</h3>'+checkedRows(st.nodes,g.Nodes)+'<h3>Сервисы</h3>'+checkedRows(st.services,g.Services),'Сохранить',d=>{
+ const nodes=selectedRows(st.nodes,d),services=selectedRows(st.services,d),all=[...nodes,...services]
+ const overlap=groupList().filter(v=>v.ID!==id&&[...list(v.Nodes),...list(v.Services)].some(x=>all.includes(x)))
+ if(overlap.length&&!confirm('Часть объектов уже входит в другие группы: '+overlap.map(v=>v.Name).join(', ')+'. Сохранить пересечение?'))return false
+ return api('collection',{id,name:d.name,width:+d.width,continue:!!d.proceed,nodes,services,overlap:!!overlap.length})
+ })
+}
+function sortForm(kind){
+ const rows=optionsFor(kind)
+ modal('Изменить порядок','<p>Перетащите строку или используйте стрелки.</p><div id="sortList">'+rows.map(v=>`<div draggable="true" class="row item" style="cursor:grab" data-key="${esc(v.id)}"><b>⠿ ${esc(v.name)}</b><div class="actions"><button type="button" aria-label="Выше" data-move="up">↑</button><button type="button" aria-label="Ниже" data-move="down">↓</button></div></div>`).join('')+'</div>','Сохранить',()=>api('order',{kind,order:[...root.children].map(v=>v.dataset.key)}))
+ const root=$('#sortList')
+ let src
+ root.ondragstart=e=>{src=e.target.closest('[data-key]');e.dataTransfer.setData('text/plain',src.dataset.key)}
+ root.ondragover=e=>e.preventDefault()
+ root.ondrop=e=>{e.preventDefault();const dest=e.target.closest('[data-key]');if(dest&&src&&src!==dest){const r=dest.getBoundingClientRect();root.insertBefore(src,e.clientY<r.top+r.height/2?dest:dest.nextSibling)}}
+ root.onclick=e=>{const dir=e.target.dataset.move,row=e.target.closest('[data-key]');if(dir==='up'&&row.previousElementSibling)root.insertBefore(row,row.previousElementSibling);if(dir==='down'&&row.nextElementSibling)root.insertBefore(row.nextElementSibling,row)}
+}
+function bindForm(s){
+ const opts={'':'Без управления'},v=st.bindings?.[s.id]
+ for(const n of st.nodes)for(const t of targets(n))opts[n.id+'|'+t]=n.name+' · '+t
+ modal('Привязка · '+s.name,'<p>Выберите наблюдаемую службу или контейнер из настроек VPS. Доступ разрешается локально на VPS.</p>'+select('target','Объект управления',opts,v?v.Node+'|'+v.Target:''),'Сохранить',d=>{const [node,target]=d.target.split('|');return api('bind',{id:s.id,node,target,remove:!d.target})})
+}
+async function planBatch(data){
+ const {ticket,plan:p}=await api('batch',data)
+ modal(opLabels[p.Op],`<p>${esc(p.Name)} · ${p.Width?'по '+p.Width:'одновременно'} · ${p.Continue?'продолжить':'остановить'} при ошибке</p>${p.Steps.map(v=>`<div class="item"><b>${esc(v.Name)}</b> ${esc(v.Target)} ${v.Panel?' · Управляющая панель, последняя':''}</div>`).join('')}<p>Подтвердите за 60 секунд. Возможен перерыв в работе.</p>`,'Подтвердить',async()=>{await api('confirm',{ticket});location.hash='groups';return 'Операция запущена'})
+}
+function controlForm(n){
+ const opts=Object.fromEntries(targets(n).map(t=>[t,t]))
+ if(!n.report.control||!targets(n).length){modal(n.name,'<p>Добавьте наблюдаемые службы в настройках VPS и разрешите управление на сервере командой zefir-agent --control-allow с точными именами разрешённых целей.</p>');return}
+ modal(n.name,select('target','Служба или контейнер',opts,'')+select('op','Действие',{restart:'Перезапустить',start:'Запустить',stop:'Остановить'},'restart'),'Продолжить',async d=>{await planBatch({op:d.op,targets:[{node:n.id,target:d.target}]});return false})
+}
+function multiForm(groups){
+ const items=groups?optionsFor('groups'):st.nodes
+ modal(groups?'Выбрать группы':'Выбрать VPS',(groups&&admin()?select('op','Действие',{reboot:'Перезагрузить VPS',restart:'Перезапустить сервисы'},'reboot'):'')+checkedRows(items)+(groups?'<p>Совпадения учитываются один раз. Применяются самые строгие правила выбранных групп.</p>':field('width','VPS за раз · 0 все сразу',1,'number','min=0 max=100 required')+box('proceed','Продолжать при ошибке',false)),'Продолжить',async d=>{await planBatch({op:d.op||'reboot',[groups?'groups':'nodes']:selectedRows(items,d),width:+d.width||0,continue:!!d.proceed});return false})
 }
 function panel(){
- const head=active==='home'?btn('addService','Добавить сервис','primary','add'):active==='services'?btn('import','Импорт','','import')+btn('addService','Сервис','primary','add'):active==='nodes'?btn('addNode','Подключить VPS','primary','add'):btn('refresh','Обновить','ghost','versions')
- const body={home:overview,services:()=>`<div class="row card" style="margin-bottom:18px"><div><b>Globalping · ${estimate()} тестов/ч по плану</b><div class="sub">${st.quota.used} из ${st.settings.budget} за час · Остаток API ${st.quota.remaining<0?'неизвестен':st.quota.remaining}</div></div>${btn('prefs','Лимиты','ghost','prefs')}</div>${cards(st.services,true)}`,nodes,people,prefs,history:journal,versions}
+ const head=(admin()&&['nodes','services','groups'].includes(active)?btn('order','Порядок','','',active):'')+(active==='groups'?(admin()?btn('collection','Создать группу','primary','add'):''):active==='home'?btn('addService','Добавить сервис','primary','add'):active==='services'?btn('import','Импорт','','import')+btn('addService','Сервис','primary','add'):active==='nodes'?btn('addNode','Подключить VPS','primary','add'):btn('refresh','Обновить','ghost','versions'))
+ const body={groups:groupView,home:overview,services:()=>`<div class="row card" style="margin-bottom:18px"><div><b>Globalping · ${estimate()} тестов/ч по плану</b><div class="sub">${st.quota.used} из ${st.settings.budget} за час · Остаток API ${st.quota.remaining<0?'неизвестен':st.quota.remaining}</div></div>${btn('prefs','Лимиты','ghost','prefs')}</div>${cards(st.services,true)}`,nodes,people,prefs,history:journal,versions}
  return `<aside class="aside">${logo}<nav class="navset">${nav()}<a href="#public">${ico('open')}Статус сети</a></nav><div class="foot"><small>Zefir Hub ${esc(st.version)}</small><div class="profile"><div class="avatar">Z</div><div><b>${admin()?'Владелец':'Администратор'}</b><br><small>ID ${st.user}</small></div>${btn('logout','','ghost','exit')}</div></div></aside>
  <main><div class="row mob">${logo}${btn('logout','Выйти','ghost','exit')}</div><div class="top"><div><h1>${pages[active]}</h1><p class="low">${st.demo?'Демонстрационные данные':active==='services'?'Сетевые проверки без авторизации в прокси':new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}</p></div><div class="actions">${head}</div></div>${body[active]()}</main>
  <nav class="mob nav">${nav(true)}${btn('menu','Ещё','ghost','more')}</nav>`
@@ -276,7 +335,7 @@ function nodeDialog(n){
  <div id="plot">${chart(n.history)}</div>
  ${list(r.disks).map(d=>`<div class="card"><b>${esc(d.mount)}</b> · ${size(d.free)} свободно из ${size(d.total)}${bar(100*(1-d.free/(d.total||1)))}<p class="sub">inode · ${num(d.inodesFree)} из ${num(d.inodes)} свободно · Занятость ${d.busy<0?'—':num(d.busy)+'%'}</p></div>`).join('')}
  ${list(r.services).map(s=>`<div class="row"><b>${esc(s.name)}</b>${badge(s.state==='running'?'up':s.state==='stopped'?'down':'unknown',s.state)}<small>CPU ${s.cpu<0?'—':num(s.cpu)+'%'} · ${size(s.memory)}</small></div>`).join('')}
- <div class="actions">${btn('editNode','Настроить','','prefs',n.id)}${!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузить','danger','',n.id):''}${n.agent?.busy?'':btn('deleteNode','Отключить','ghost','',n.id)}</div>`)
+ <div class="actions">${btn('editNode','Настроить','','prefs',n.id)}${admin()?btn('control','Управление службами','','',n.id):''}${!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузить','danger','',n.id):''}${n.agent?.busy?'':btn('deleteNode','Отключить','ghost','',n.id)}</div>`)
  const f=dlg.querySelector('form'), plot=$('#plot')
  f.onchange=async()=>{try{const p=await api('history',{id:n.id,hours:+f.elements.hours.value});plot.innerHTML=chart(p.points?.length?p.points:n.history,f.elements.metric.value)}catch(e){fail(e)}}
  f.onchange()
@@ -293,6 +352,14 @@ async function action(a,id){
  }
  const s=idOf('services',id),n=idOf('nodes',id)
  switch(a){
+ case 'collection':groupForm(id);break
+ case 'order':sortForm(id);break
+ case 'bind':bindForm(s);break
+ case 'control':controlForm(n);break
+ case 'restartService':await planBatch({op:'restart',services:[id]});break
+ case 'rebootGroup':case 'restartGroup':await planBatch({op:a==='rebootGroup'?'reboot':'restart',groups:[id]});break
+ case 'multi':case 'someNodes':multiForm(a==='multi');break
+ case 'dropGroup':modal('Удалить группу?','Серверы и сервисы сохранятся.','Удалить',()=>api('collection',{id,remove:true}));break
  case 'menu':modal('Zefir Hub',`<nav class="navset">${nav()}<a href="#public">Статус сети</a></nav>`);break
  case 'addService':case 'editService':serviceForm(s);break
  case 'import':importDialog();break
@@ -300,7 +367,7 @@ async function action(a,id){
  modal(s.name,`<div><code>${esc(s.host)}:${s.port} ${esc(s.sni)}</code><p class="low">${esc(kinds[s.kind])} · ${s.method.toUpperCase()} каждые ${s.interval} мин · ${ts(s.last)}</p></div>
  ${list(s.results).map(r=>`<div class="card block"><div class="row"><b>${esc(r.region)} · ${r.ok} из ${r.total}</b>${badge(r.state)}</div><p>${esc(r.note||'')} ${r.tls?esc(r.tls)+' · доверенных сертификатов '+r.trusted+' · '+esc(r.expires):''}</p></div>`).join('')}
  <div id="serviceChart">${chart(s.history,'ms')}</div>
- <div class="actions">${btn('check','Проверить','primary','',id)}${btn('editService','Изменить','','',id)}${btn('deleteService','Удалить','danger','',id)}</div>`)
+ <div class="actions">${btn('check','Проверить','primary','',id)}${btn('editService','Изменить','','',id)}${admin()?btn('bind','Привязка','','',id)+(st.bindings?.[id]?btn('restartService','Перезапустить','danger','',id):''):''}${btn('deleteService','Удалить','danger','',id)}</div>`)
  {const el=$('#serviceChart'),q=await api('history',{id});el.innerHTML='<small>Отклик за период хранения, мс</small>'+chart(q.points,'ms')}
  break
  case 'check':await api('check',{id});dlg.close();notice('Проверка запущена');await refresh();break

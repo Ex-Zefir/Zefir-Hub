@@ -30,7 +30,7 @@ CERT = "/run/zefir-test.pem"
 AGENT = "/usr/local/bin/zefir-agent"
 AGENT_UNIT = "zefir-agent.service"
 AGENT_CONFIG = "/etc/zefir-agent/config.json"
-CURRENT = "v0.3.0"
+CURRENT = "v0.4.0"
 BOOT = Path("/proc/sys/kernel/random/boot_id")
 
 
@@ -319,6 +319,41 @@ def exercise_agent(client):
     print("Agent installed, removed and restored with the same registration and fresh metrics.", flush=True)
 
 
+def exercise_control(client):
+    check_runner()
+    unit = "hub-ci-example.service"
+    path = "/run/systemd/system/" + unit
+    require(not os.path.lexists(path), "Unexpected fixture unit")
+    subprocess.run(["sudo", "-n", "tee", path], input="[Service]\nExecStart=/usr/bin/sleep 600\n",
+                   stdout=subprocess.DEVNULL, check=True, text=True, timeout=10)
+    target = "systemd:" + unit
+    output("sudo", "-n", AGENT, "--control-allow", target)
+    client.post("/api/action/node", {"id":client.node_id,"name":"CI","day":1,"units":[unit]})
+    for _ in range(40):
+        report = client.post("/api/action/state", {})["nodes"][0]["report"]
+        if report.get("control") and report.get("services"):
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Control socket unavailable")
+    for op in ("start", "restart", "stop"):
+        payload = {"op":op,"targets":[{"node":client.node_id,"target":target}]}
+        ticket = client.post("/api/action/batch", payload)["ticket"]
+        client.post("/api/action/confirm", {"ticket":ticket})
+        for _ in range(55):
+            batch = client.post("/api/action/state", {})["batch"]
+            if batch["Done"]:
+                require(batch["Steps"][0]["State"]=="ok", op+" failed "+batch["Status"])
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Service operation timed out")
+        expected = "inactive" if op=="stop" else "active"
+        require(output("systemctl","show","-p","ActiveState","--value",unit)==expected,"Wrong unit state")
+        print("Verified service operation",op,flush=True)
+    output("sudo", "-n", AGENT, "--control-allow")
+
+
 def main():
     check_runner()
     pristine()
@@ -347,6 +382,7 @@ def main():
     print("Restored panel is healthy. Original database and configuration preserved.", flush=True)
     with panel() as client:
         exercise_agent(client)
+        exercise_control(client)
 
 
 if __name__ == "__main__":

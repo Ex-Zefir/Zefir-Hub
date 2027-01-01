@@ -67,6 +67,9 @@ func unitsForInstall(reboot bool) map[string]string {
 	if reboot {
 		helpers["reboot"] = rebootSocket
 	}
+	if _, err := os.Lstat(controlFile); err == nil {
+		helpers["control"] = controlSocket
+	}
 	for role, addr := range helpers {
 		name := "zefir-agent-" + role
 		// logind checks CAP_SYS_BOOT for reboot requests. This capability is
@@ -109,6 +112,9 @@ RestrictAddressFamilies=AF_UNIX
 RestrictSUIDSGID=yes
 LockPersonality=yes
 `, role, role, caps)
+		if role == "control" {
+			files[name+"@.service"] = strings.Replace(files[name+"@.service"], "RuntimeMaxSec=8", "RuntimeMaxSec=35", 1)
+		}
 	}
 	return files
 }

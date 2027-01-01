@@ -1,6 +1,9 @@
 name: Release Zefir Hub for Linux
 
 on:
+  push:
+    branches: [main]
+    paths: ['deploy/publish-version']
   workflow_dispatch:
     inputs:
       version:
@@ -37,10 +40,14 @@ jobs:
             echo '::error::Run this workflow from main.'
             exit 1
           fi
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            VERSION=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$RELEASE_REPO/contents/deploy/publish-version?ref=$GITHUB_SHA")
+          fi
           if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo '::error::Expected a version tag vX.Y.Z'
             exit 1
           fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           tags=$(gh api --paginate "repos/$RELEASE_REPO/releases?per_page=100" --jq '.[].tag_name')
           if grep -Fqx -- "$VERSION" <<< "$tags"; then
             echo "::notice::Release $VERSION already exists. Skipping publication."

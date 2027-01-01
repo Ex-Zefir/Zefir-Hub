@@ -72,7 +72,7 @@ func (h *Hub) agentView(n *machine) agentView {
 	switch {
 	case n.Last == 0 || now()-n.Last >= 3*int64(h.d.Settings.Interval):
 		a.Blocked = "Нет связи с агентом"
-	case n.Job != nil:
+	case n.Job != nil || h.inPlan(n.ID):
 		a.Blocked = "Идёт перезагрузка VPS"
 	case h.updating || h.switching:
 		a.Blocked = "Дождитесь завершения операции с версией панели"

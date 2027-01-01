@@ -306,6 +306,9 @@ func (s *screen) nodes(p int, reboot bool) {
 	}
 	a, z, nav := s.page(action, p, len(list))
 	var k keyboard
+	if reboot && len(s.data.Groups) > 0 {
+		k = append(k, row{s.btn("Группы VPS", "batches", "0")})
+	}
 	for _, n := range list[a:z] {
 		label := n.Name
 		if !s.group() {
