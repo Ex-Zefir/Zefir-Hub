@@ -173,7 +173,7 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		sources := checks.XraySources()
 		h.mu.Unlock()
 		for i := range sources {
-			sources[i].Inspect()
+			sources[i].Inspect(ctx)
 		}
 		h.mu.Lock()
 		return bytesOf(sources), nil
@@ -209,7 +209,22 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 					if chat != 0 {
 						return nil, denied
 					}
-					if err := checks.BindXray(c); err != nil {
+					var before checks.Config
+					if s != nil {
+						before = s.Config
+					}
+					h.mu.Unlock()
+					err := checks.BindXray(ctx, c)
+					h.mu.Lock()
+					if h.services[p.ID] != s || s != nil && !reflect.DeepEqual(before, s.Config) {
+						return nil, errors.New("карточка изменилась, откройте заново")
+					}
+					list = h.list()
+					if s == nil && len(list) >= 50 {
+						return nil, bad
+					}
+					list = slices.DeleteFunc(list, func(v checks.Service) bool { return v.ID == p.ID })
+					if err != nil {
 						return nil, err
 					}
 				}

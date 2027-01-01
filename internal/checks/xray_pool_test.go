@@ -26,7 +26,7 @@ func TestSharedXray(t *testing.T) {
 		}
 	}
 	makeConfig("first")
-	a := Config{Method: "xray", Source: "3x-ui", Outbound: "a", Host: "1.1.1.1", Port: 443, SNI: "example.org", Kind: "vless"}
+	a := Config{Method: "xray", Source: "standalone", Outbound: "a", Host: "1.1.1.1", Port: 443, SNI: "example.org", Kind: "vless"}
 	b := a
 	b.Outbound = "b"
 	var mu sync.Mutex
@@ -35,7 +35,7 @@ func TestSharedXray(t *testing.T) {
 	snapshot := func() ([]Config, int) { mu.Lock(); defer mu.Unlock(); return append([]Config(nil), cfg...), limit }
 	x := NewXrayPool(ctx, snapshot)
 	defer func() { cancel(); x.Wait() }()
-	x.sources = func() []XraySource { return []XraySource{{ID: "3x-ui", binary: "test", config: file}} }
+	x.sources = func() []XraySource { return []XraySource{{ID: "standalone", binary: "test", config: file}} }
 	var starts, live atomic.Int32
 	stopped := make(chan struct{}, 5)
 	x.start = func(_ context.Context, _ string, dir string, data []byte, count int) *xrayChild {

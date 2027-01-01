@@ -4,32 +4,32 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 )
 
-// Only local operator-managed files are accepted. Never accept executable
-// paths or raw outbound objects from an API request.
+// Paths and API credentials come exclusively from the operator's environment.
 type XraySource struct {
 	ID             string   `json:"id"`
 	Installed      bool     `json:"installed"`
 	Note           string   `json:"note"`
 	Tags           []string `json:"tags"`
 	binary, config string
+	api            *xuiAPI
+	Total          int `json:"total"`
 }
 
 func XraySources() []XraySource {
 	dir := "/usr/local/x-ui/bin"
-	ui := XraySource{ID: "3x-ui", binary: dir + "/xray-linux-" + runtime.GOARCH, config: dir + "/config.json"}
-	if _, err := os.Stat(exportPath); !os.IsNotExist(err) {
-		ui.config = exportPath
-	}
+	ui := XraySource{ID: "3x-ui", binary: dir + "/xray-linux-" + runtime.GOARCH, api: &xuiAPI{base: strings.TrimSpace(os.Getenv("ZEFIR_XUI_URL")), token: strings.TrimSpace(os.Getenv("ZEFIR_XUI_TOKEN"))}}
 	standalone := XraySource{ID: "standalone", binary: "/usr/local/bin/xray", config: "/usr/local/etc/xray/config.json"}
 	if _, err := os.Stat(standalone.binary); os.IsNotExist(err) {
 		standalone.binary = "/usr/bin/xray"
@@ -73,6 +73,14 @@ func parseOutbound(source string, o object) (profile, bool) {
 	id, _ := user["id"].(string)
 	host, _ := server["address"].(string)
 	port, _ := server["port"].(float64)
+	if raw, ok := server["port"].(string); ok {
+		n, err := strconv.ParseUint(raw, 10, 16)
+		if err != nil {
+			return profile{}, false
+		}
+		port = float64(n)
+		server["port"] = port
+	}
 	sni, _ := obj(stream["realitySettings"])["serverName"].(string)
 	if id == "" || sni == "" || port < 1 || port > 65535 || port != float64(int(port)) {
 		return profile{}, false
@@ -96,40 +104,45 @@ func parseOutbound(source string, o object) (profile, bool) {
 	}
 	return profile{c, o, server}, true
 }
-func (s *XraySource) inspect(want string) profile {
+func (s *XraySource) inspect(ctx context.Context, want string) profile {
 	s.Tags = []string{}
 	info, err := os.Stat(s.binary)
-	s.Installed = err == nil
-	if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
+	s.Installed = err == nil && info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode().Perm()&0111 != 0)
+	if !s.Installed && s.api == nil {
 		s.Note = "Xray-core не найден или недоступен"
-		if s.ID == "3x-ui" {
-			if _, e := os.Stat("/usr/local/x-ui/x-ui"); e == nil || os.IsPermission(e) || os.IsPermission(err) {
-				s.Installed = true
-				s.Note = "3x-ui обнаружен, нет доступа к его Xray-core"
-			}
-		}
 		return profile{}
 	}
-	return s.readProfiles(want, nil)
+	p := s.readProfiles(ctx, want, nil)
+	if !s.Installed && len(s.Tags) > 0 {
+		s.Note = "API 3x-ui доступен, но нет доступа к локальному бинарнику Xray из 3x-ui"
+	}
+	return p
 }
-func (s *XraySource) readProfiles(want string, collect func(profile)) profile {
-	file, err := os.Open(s.config)
-	if err != nil {
-		s.Note = "Нет доступа к конфигурации. Проверьте путь и права zefir-hub"
-		if s.ID == "3x-ui" {
-			s.Note = "3x-ui обнаружен. Для закрытой конфигурации выполните на VPS панели sudo /usr/local/bin/zefir-hub sync-3x-ui"
-		}
-		return profile{}
-	}
-	defer file.Close()
-	const limit = 32 << 20
-	var doc struct{ Outbounds []object }
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil || len(data) > limit || json.Unmarshal(data, &doc) != nil {
-		s.Note = "Не удалось прочитать конфигурацию Xray"
-		return profile{}
-	}
+func (s *XraySource) readProfiles(ctx context.Context, want string, collect func(profile)) profile {
 	s.Tags = []string{}
+	s.Total = 0
+	var doc struct{ Outbounds []object }
+	if s.api != nil {
+		var err error
+		doc.Outbounds, err = s.api.fetch(ctx)
+		if err != nil {
+			s.Note = err.Error()
+			return profile{}
+		}
+	} else {
+		file, err := os.Open(s.config)
+		if err != nil {
+			s.Note = "Нет доступа к конфигурации. Проверьте путь и права zefir-hub"
+			return profile{}
+		}
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, maxXrayConfig+1))
+		if err != nil || len(data) > maxXrayConfig || json.Unmarshal(data, &doc) != nil {
+			s.Note = "Не удалось прочитать конфигурацию Xray"
+			return profile{}
+		}
+	}
+	s.Total = len(doc.Outbounds)
 	counts := map[string]int{}
 	for _, o := range doc.Outbounds {
 		tag, _ := o["tag"].(string)
@@ -151,13 +164,13 @@ func (s *XraySource) readProfiles(want string, collect func(profile)) profile {
 	}
 	s.Note = ""
 	if len(s.Tags) == 0 {
-		s.Note = "Нет подходящих исходящих VLESS REALITY с уникальным тегом"
+		s.Note = fmt.Sprintf("Получено исходящих: %d. Нет совместимых VLESS REALITY с уникальным тегом, публичным адресом и SNI", s.Total)
 	}
 	return selected
 }
-func (s *XraySource) Inspect() { s.inspect("") }
-func (s XraySource) resolve(c *Config) (profile, error) {
-	p := s.inspect(c.Outbound)
+func (s *XraySource) Inspect(ctx context.Context) { s.inspect(ctx, "") }
+func (s XraySource) resolve(ctx context.Context, c *Config) (profile, error) {
+	p := s.inspect(ctx, c.Outbound)
 	if s.Note != "" {
 		return profile{}, errors.New(s.Note)
 	}
@@ -167,10 +180,10 @@ func (s XraySource) resolve(c *Config) (profile, error) {
 	c.Host, c.Port, c.SNI, c.Kind = p.cfg.Host, p.cfg.Port, p.cfg.SNI, p.cfg.Kind
 	return p, nil
 }
-func BindXray(c *Config) error {
+func BindXray(ctx context.Context, c *Config) error {
 	for _, s := range XraySources() {
 		if s.ID == c.Source {
-			_, err := s.resolve(c)
+			_, err := s.resolve(ctx, c)
 			return err
 		}
 	}

@@ -10,11 +10,10 @@ import (
 	"strings"
 	"syscall"
 	"zefir/internal/agent"
-	"zefir/internal/checks"
 	"zefir/internal/hub"
 )
 
-var version = "v0.6.0"
+var version = "v0.6.1"
 
 func env(k, d string) string {
 	if s := os.Getenv("ZEFIR_" + k); s != "" {
@@ -41,13 +40,6 @@ func main() {
 	case "version", "--version":
 		fmt.Println("Zefir Hub", version)
 		return
-	case "sync-3x-ui":
-		count, err := checks.Sync3XUI(os.Args[2:])
-		if err != nil {
-			log.Fatal(err)
-		}
-		fmt.Printf("Синхронизировано исходящих 3x-ui: %d\n", count)
-		return
 	case "stage-local":
 		if err := hub.StageLocal(cfg, os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -66,7 +58,7 @@ func main() {
 		cfg = hub.Config{Data: dir, Listen: cfg.Listen, URL: "http://" + cfg.Listen, Version: version, Owner: 1, Demo: true}
 	case "serve":
 	default:
-		fmt.Println("zefir-hub [serve | supervise | demo | version | sync-3x-ui [теги...]]")
+		fmt.Println("zefir-hub [serve | supervise | demo | version]")
 		return
 	}
 	if e := hub.Serve(ctx, cfg); e != nil {

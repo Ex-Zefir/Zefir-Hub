@@ -185,7 +185,9 @@ func (x *XrayPool) prepare(ctx context.Context, r *xrayRuntime, cfg []Config) {
 		fmt.Fprintf(&stamp, "%q:%q:%d:%q:%q;", routeKey(c), c.Host, c.Port, c.Kind, c.SNI)
 	}
 	for _, s := range sources {
-		stamp.WriteString(fileStamp(s.config))
+		if s.config != "" {
+			stamp.WriteString(fileStamp(s.config))
+		}
 		stamp.WriteString(fileStamp(s.binary))
 	}
 	if stamp.String() == r.stamp && time.Now().Before(r.refresh) && (r.child == nil || r.child.alive()) {
@@ -201,7 +203,7 @@ func (x *XrayPool) prepare(ctx context.Context, r *xrayRuntime, cfg []Config) {
 			continue
 		}
 		available := map[string]profile{}
-		s.readProfiles("", func(p profile) { available[p.cfg.Outbound] = p })
+		s.readProfiles(ctx, "", func(p profile) { available[p.cfg.Outbound] = p })
 		for _, c := range cfg {
 			if c.Source != s.ID {
 				continue

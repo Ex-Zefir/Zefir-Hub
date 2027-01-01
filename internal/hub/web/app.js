@@ -348,9 +348,10 @@ function serviceForm(s={}){
  ${field('name','Название',s.name,'text','required maxlength=80','full')}
  ${select('method','Проверка',{tcp:'Globalping · TCP',https:'Globalping · HTTPS',...(admin()?{xray:'Xray-core · VLESS REALITY'}:{})},s.method)}
  ${select('kind','Тип сервиса',kinds,s.kind)}
- ${select('source','Источник',{'3x-ui':'3x-ui · встроенный Xray',standalone:'Отдельный Xray-core'},s.source)}
+ ${select('source','Источник',{'3x-ui':'3x-ui · API (только чтение)',standalone:'Отдельный Xray-core'},s.source)}
  <label class="full">Исходящее<select name="outbound" required></select></label>
  <small class="full" id="sourceStatus" role="status"></small>
+ <button type="button" class="ghost full" id="reloadOutbounds">Обновить список исходящих</button>
  ${field('host','Публичный домен или IP',s.host,'text','required placeholder="node.example.org"')}${field('port','Порт',s.port||443,'number','min=1 max=65535 required')}
  ${field('sni','Публичное имя TLS / SNI',s.sni,'text','','full')}
  ${field('interval','Интервал, мин.',s.interval||20,'number','min=1 max=1440 required')}${field('probes','Точек на регион',s.probes||3,'number','min=1 max=50 required')}
@@ -371,10 +372,12 @@ function serviceForm(s={}){
  const current=sources.find(x=>x.id===source.value)
  outbound.replaceChildren(new Option('Выберите исходящее',''))
  for(const tag of current.tags)outbound.add(new Option(tag,tag,false,source.value===s.source&&s.outbound===tag))
- status.textContent=current.note||(source.value==='3x-ui'?'3x-ui обнаружен. Используем его Xray без установки.':'Используем локальную конфигурацию Xray-core.')
+ status.textContent=current.note||(source.value==='3x-ui'?'API 3x-ui · доступно '+current.tags.length+' из '+(current.total??current.tags.length)+' исходящих. Только чтение.':'Используем локальную конфигурацию Xray-core.')
  if(s.source===source.value&&s.outbound&&!outbound.value)status.textContent+=' Сохранённое исходящее недоступно.'
  }
  source.onchange=()=>{if(sources)showTags()}
+ const reload=f.querySelector('#reloadOutbounds')
+ reload.onclick=()=>{sources=null;mode()}
  async function mode(){
  const local=method.value==='xray'
  for(const key of ['source','outbound','kind','host','port','sni','regions','probes']){
@@ -382,15 +385,16 @@ function serviceForm(s={}){
  el.disabled=local!==['source','outbound'].includes(key)
  el.closest('label').style.display=el.disabled?'none':''
  }
- for(const id of ['localHelp','sourceStatus','networkHelp','gpHelp'])f.querySelector('#'+id).style.display=local===['localHelp','sourceStatus'].includes(id)?'':'none'
+ for(const id of ['localHelp','sourceStatus','reloadOutbounds','networkHelp','gpHelp'])f.querySelector('#'+id).style.display=local===['localHelp','sourceStatus','reloadOutbounds'].includes(id)?'':'none'
  calc()
- if(!local||sources)return
- status.textContent='Ищем 3x-ui и Xray-core на VPS панели…'
+ if(!local||sources||reload.disabled)return
+ reload.disabled=true
+ outbound.replaceChildren()
+ status.textContent='Запрашиваем исходящие через API 3x-ui и проверяем отдельный Xray-core…'
  try{
  sources=await api('xraySources')
- if(!s.source&&!sources[0].tags.length&&sources[1].tags.length)source.value='standalone'
  showTags()
- }catch(e){status.textContent=st.demo?'В демоверсии поиск на сервере выключен.':e.message}
+ }catch(e){status.textContent=st.demo?'В демоверсии поиск на сервере выключен.':e.message}finally{reload.disabled=false}
  }
  method.onchange=mode
  function calc(){
