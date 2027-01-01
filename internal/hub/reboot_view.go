@@ -45,7 +45,7 @@ func singleRebootText(n *machine, t int64, finished string) string {
 
 func (b *batch) rebootText(t int64) string {
 	var rows []string
-	ok, failed, skip, running := 0, 0, 0, 0
+	ok, failed, skip, running, paused := 0, 0, 0, 0, 0
 	for _, s := range b.Steps {
 		icon := "▫️"
 		switch s.State {
@@ -55,6 +55,9 @@ func (b *batch) rebootText(t int64) string {
 		case "failed":
 			icon = "❌"
 			failed++
+		case "cooldown":
+			icon = "⏳"
+			paused++
 		case "skipped":
 			icon = "⏸️"
 			skip++
@@ -66,10 +69,13 @@ func (b *batch) rebootText(t int64) string {
 		if s.Panel {
 			name += " (панель)"
 		}
+		if s.State == "cooldown" {
+			name += " · пропущен, пауза 5 мин"
+		}
 		rows = append(rows, icon+" "+name)
 	}
 	total := len(rows)
-	title := fmt.Sprintf("%s · %d/%d", b.Name, ok+failed+running, total)
+	title := fmt.Sprintf("%s · %d/%d", b.Name, ok+failed+running+paused, total)
 	footer := fmt.Sprintf("В сети после перезапуска · %d/%d", ok, total)
 	if b.Done {
 		started := b.Started
@@ -80,9 +86,12 @@ func (b *batch) rebootText(t int64) string {
 		if ok == total {
 			title = fmt.Sprintf("%s · %d/%d", b.Name, total, total)
 			footer = "Все в сети · " + elapsed
+		} else if paused > 0 && ok+paused == total {
+			title = b.Name + " · Есть пропуски"
+			footer = fmt.Sprintf("Перезагружено %d · пропущено %d\n⏱ %s", ok, paused, elapsed)
 		} else {
 			title = "⚠️ " + b.Name
-			footer = fmt.Sprintf("В сети %d · ошибок %d · пропущено %d\n⏱ %s", ok, failed, skip, elapsed)
+			footer = fmt.Sprintf("В сети %d · ошибок %d · пропущено %d\n⏱ %s", ok, failed, skip+paused, elapsed)
 		}
 	}
 	return title + "\n\n" + strings.Join(rows, "\n") + "\n\n" + footer

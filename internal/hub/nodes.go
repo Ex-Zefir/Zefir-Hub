@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"zefir/internal/agent"
+	"zefir/internal/bot"
 	"zefir/internal/hub/rebootcard"
 )
 
@@ -208,6 +209,7 @@ func (h *Hub) report(r agent.Report, key string, poll bool) (agent.Directive, er
 			h.progress(n, "Команда передана агенту. Ожидаю новый запуск ОС.", false)
 		case j.Phase == "sent" && r.JobID == j.ID && r.JobResult == "accepted":
 			j.Phase = "accepted"
+			n.Cool = t + 300
 			h.progress(n, "Агент принял команду. Ожидаю возврат VPS.", false)
 		}
 	} else if poll {
@@ -264,8 +266,11 @@ func (h *Hub) reboot(action string, u, chat, msg int64, n *machine, ticket strin
 	if busyAgent(n) {
 		return nil, errors.New("идёт обновление агента")
 	}
-	if n.Job != nil || n.Cool > t || h.inPlan(n.ID) {
-		return nil, errors.New("перезагрузка уже запрошена или действует блокировка 5 минут")
+	if n.Job != nil || h.inPlan(n.ID) {
+		return nil, errors.New("перезагрузка уже запрошена")
+	}
+	if n.Cool > t {
+		return nil, bot.RebootPause(n.Cool - t)
 	}
 	if action == "reboot" {
 		k := token()[:20]

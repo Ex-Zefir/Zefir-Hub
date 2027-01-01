@@ -204,7 +204,20 @@ func (s *screen) bindMessage(id int64, err error) bool {
 	s.pending = nil
 	return true
 }
+
+// RebootPause contains only the remaining seconds, safe to show in group chats.
+type RebootPause int64
+
+func (d RebootPause) Error() string {
+	return fmt.Sprintf("Повторная перезагрузка доступна через %d мин %02d с.", d/60, d%60)
+}
+
 func (s *screen) failure(err error) {
+	var pause RebootPause
+	if errors.As(err, &pause) {
+		s.show("⏳ "+pause.Error(), nil)
+		return
+	}
 	if s.group() {
 		// The group sees no backend details, host addresses, or diagnostics.
 		s.show("⚠️ Проверьте доступ к VPS и срок подтверждения.", nil)
@@ -450,6 +463,7 @@ func (s *screen) route(action, arg string) {
 				Name  string
 				Steps []struct {
 					Name  string
+					Pause int64
 					Panel bool
 				}
 				Width    int
@@ -477,6 +491,10 @@ func (s *screen) route(action, arg string) {
 			label := v.Name
 			if v.Panel {
 				label += " (панель, последней)"
+			}
+			if v.Pause > 0 {
+				names = append(names, fmt.Sprintf("⏳ %s · пауза %d:%02d", label, v.Pause/60, v.Pause%60))
+				continue
 			}
 			names = append(names, "▫️ "+label)
 		}

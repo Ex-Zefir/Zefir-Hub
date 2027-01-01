@@ -279,7 +279,7 @@ func Render(card Card, logo, mascot []byte) ([]byte, error) {
 		}
 	}()
 	rows := make([]rowView, 0, len(card.Rows))
-	ok, fail, skip := 0, 0, 0
+	ok, fail, skip, paused := 0, 0, 0, 0
 	height := 0
 	for _, row := range card.Rows {
 		code, name := splitFlag(row.Name)
@@ -299,6 +299,8 @@ func Render(card Card, logo, mascot []byte) ([]byte, error) {
 			ok++
 		case "failed":
 			fail++
+		case "cooldown":
+			paused++
 		case "skipped":
 			skip++
 		}
@@ -310,6 +312,11 @@ func Render(card Card, logo, mascot []byte) ([]byte, error) {
 			title, accent, pose = "Все в сети", green, 2
 			if total == 1 {
 				title = "Сервер в сети"
+			}
+		} else if paused > 0 && paused+ok == total {
+			title, accent, pose = "Есть пропуски", rgb(0xffcb74), 0
+			if paused == total {
+				title = "Пропущено"
 			}
 		} else {
 			title, accent, pose = "Есть ошибки", red, 3
@@ -346,7 +353,10 @@ func Render(card Card, logo, mascot []byte) ([]byte, error) {
 	if fail+skip > 0 {
 		summary = fmt.Sprintf("В сети %d   ·   Ошибок %d", ok, fail)
 	}
-	if total == 1 {
+	if paused > 0 && fail+skip == 0 {
+		summary = fmt.Sprintf("В сети %d   ·   Пропущено %d", ok, paused)
+	}
+	if total == 1 && paused == 0 {
 		summary = "Прошло времени"
 		if card.Done {
 			summary = "Время операции"
@@ -360,12 +370,14 @@ func Render(card Card, logo, mascot []byte) ([]byte, error) {
 	filled := 816 * ok / total
 	if total == 1 && !card.Done {
 		c.box(72+int((t/4)%9)*82, 425, 160, 15, 8, accent)
-	} else if fail > 0 {
+	} else if fail+paused > 0 {
 		for i, row := range rows {
 			col := rgb(0x304355)
 			switch row.State {
 			case "ok":
 				col = green
+			case "cooldown":
+				col = rgb(0xffcb74)
 			case "failed":
 				col = red
 			default:
@@ -391,6 +403,8 @@ func Render(card Card, logo, mascot []byte) ([]byte, error) {
 			col, label = green, "В сети"
 		case "failed":
 			col, label = red, "Ошибка"
+		case "cooldown":
+			col, label = rgb(0xffcb74), "Пауза 5 мин"
 		case "skipped":
 			label = "Пропуск"
 		}

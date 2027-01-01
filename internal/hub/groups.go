@@ -186,7 +186,7 @@ func (h *Hub) panelNode() string {
 type step struct {
 	Node, Name, Target, Boot, State, Detail, Key string
 	Panel                                        bool
-	Since, Sent                                  int64
+	Since, Sent, Pause                           int64
 }
 type batch struct {
 	Started                      int64
@@ -281,7 +281,11 @@ func (h *Hub) prepareBatch(u, chat, msg int64, data []byte) (json.RawMessage, er
 		if n.Report.BootID == "" {
 			return fmt.Errorf("%s ещё не подключён", n.Name)
 		}
-		b.Steps = append(b.Steps, step{Node: id, Name: n.Name, Target: target, Boot: n.Report.BootID, Panel: n.Report.BootID == boot, State: "queued", Key: token()[:20]})
+		var pause int64
+		if target == "" {
+			pause = max(0, n.Cool-b.Created)
+		}
+		b.Steps = append(b.Steps, step{Pause: pause, Node: id, Name: n.Name, Target: target, Boot: n.Report.BootID, Panel: n.Report.BootID == boot, State: "queued", Key: token()[:20]})
 		return nil
 	}
 	if p.Op == "reboot" {
@@ -356,7 +360,7 @@ func (h *Hub) confirmBatch(j job, t int64) (json.RawMessage, error) {
 }
 func (h *Hub) batchNote(detail string) {
 	b := h.d.Batch
-	ok, fail, skip := 0, 0, 0
+	ok, fail, skip, paused := 0, 0, 0, 0
 	var failed []string
 	for _, s := range b.Steps {
 		switch s.State {
@@ -367,11 +371,16 @@ func (h *Hub) batchNote(detail string) {
 			if len(failed) < 8 {
 				failed = append(failed, s.Name+" "+s.Target)
 			}
+		case "cooldown":
+			paused++
 		case "skipped":
 			skip++
 		}
 	}
-	b.Status = fmt.Sprintf("%s · %s · ID %d\n%s\nГотово %d из %d · ошибок %d · пропущено %d", b.Name, b.Op, b.User, detail, ok, len(b.Steps), fail, skip)
+	b.Status = fmt.Sprintf("%s · %s · ID %d\n%s\nГотово %d из %d · ошибок %d · пропущено %d", b.Name, b.Op, b.User, detail, ok, len(b.Steps), fail, skip+paused)
+	if paused > 0 {
+		b.Status += fmt.Sprintf(" (из них на паузе %d)", paused)
+	}
 	if len(failed) > 0 {
 		b.Status += "\nОшибки: " + strings.Join(failed, ", ")
 	}
@@ -473,10 +482,17 @@ func (h *Hub) advance(t int64) bool {
 		}
 		n := h.d.Machines[s.Node]
 		changed = true
-		if n == nil || n.Job != nil || busyAgent(n) || n.Report.BootID != s.Boot || n.Last == 0 || t-n.Last >= 3*int64(h.d.Settings.Interval) || s.Target == "" && (!n.Report.AllowReboot || n.Cool > t) || s.Target != "" && (!n.Report.Control || !n.watchedServices()[s.Target]) {
+		if n == nil || n.Job != nil || busyAgent(n) || n.Report.BootID != s.Boot || n.Last == 0 || t-n.Last >= 3*int64(h.d.Settings.Interval) || s.Target == "" && !n.Report.AllowReboot || s.Target != "" && (!n.Report.Control || !n.watchedServices()[s.Target]) {
 			s.State = "failed"
 			s.Detail = "VPS недоступен, изменился, занят или нет разрешения"
 			failed = true
+			continue
+		}
+		// Check at dispatch because a pause may expire while earlier steps run.
+		s.Pause = 0
+		if s.Target == "" && n.Cool > t {
+			s.State = "cooldown"
+			s.Detail = "Пропущен · пауза 5 минут между перезагрузками"
 			continue
 		}
 		s.State = "running"
@@ -491,12 +507,14 @@ func (h *Hub) advance(t int64) bool {
 		b.Done = true
 		changed = true
 		for _, s := range b.Steps {
-			if s.State != "ok" {
+			if s.State != "ok" && s.State != "cooldown" {
 				failed = true
 			}
 		}
 		if failed {
 			h.batchNote("Завершено с ошибками")
+		} else if slices.ContainsFunc(b.Steps, func(s step) bool { return s.State == "cooldown" }) {
+			h.batchNote("Завершено с пропусками")
 		} else {
 			h.batchNote("Операция успешно завершена")
 		}

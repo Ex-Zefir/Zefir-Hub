@@ -13,13 +13,17 @@ func TestCards(t *testing.T) {
 	mascot, _ := os.ReadFile("../web/mascot.jpg")
 	rows := []Row{{"🇩🇪 Германия", "ok", ""}, {"🇪🇪 Эстония", "ok", ""}, {"🇳🇱 Нидерланды", "running", ""}, {"🇷🇺 Россия (Вход)", "queued", ""}, {"🇸🇪 Швеция", "queued", ""}}
 	card := Card{Group: "VPN", Rows: rows, Elapsed: 84}
-	for _, name := range []string{"running", "failure", "success", "single", "large"} {
+	for _, name := range []string{"running", "failure", "cooldown", "success", "single", "large"} {
 		switch name {
 		case "failure":
 			card.Done = true
 			rows[2].State = "failed"
 			rows[3].State = "skipped"
 			rows[4].State = "skipped"
+		case "cooldown":
+			rows[2].State = "cooldown"
+			rows[3].State = "ok"
+			rows[4].State = "ok"
 		case "success":
 			for i := range rows {
 				rows[i].State = "ok"

@@ -290,7 +290,7 @@ function bindForm(s){
 }
 async function planBatch(data){
  const {ticket,plan:p}=await api('batch',data)
- modal(opLabels[p.Op],`<p>${esc(p.Name)} · ${p.Width?'по '+p.Width:'одновременно'} · ${p.Continue?'продолжить':'остановить'} при ошибке</p>${p.Steps.map(v=>`<div class="item"><b>${esc(v.Name)}</b> ${esc(v.Target)} ${v.Panel?' · Управляющая панель, последняя':''}</div>`).join('')}<p>Подтвердите за 60 секунд. Возможен перерыв в работе.</p>`,'Подтвердить',async()=>{await api('confirm',{ticket});location.hash='groups';return 'Операция запущена'})
+ modal(opLabels[p.Op],`<p>${esc(p.Name)} · ${p.Width?'по '+p.Width:'одновременно'} · ${p.Continue?'продолжить':'остановить'} при ошибке</p>${p.Steps.map(v=>`<div class="item"><b>${esc(v.Name)}</b> ${esc(v.Target)} ${v.Panel?' · Управляющая панель, последняя':''}${v.Pause>0?' · Пауза ещё '+Math.floor(v.Pause/60)+':'+String(v.Pause%60).padStart(2,'0'):''}</div>`).join('')}<p>Подтвердите за 60 секунд. Возможен перерыв в работе.</p>`,'Подтвердить',async()=>{await api('confirm',{ticket});location.hash='groups';return 'Операция запущена'})
 }
 function controlForm(n){
  const opts=Object.fromEntries(targets(n).map(t=>[t,t]))

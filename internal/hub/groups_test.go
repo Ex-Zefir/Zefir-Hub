@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"strings"
 	"testing"
 	"zefir/internal/agent"
 )
@@ -76,6 +77,43 @@ func TestControlRole(t *testing.T) {
 	l.h.tick(now())
 	if !l.h.d.Batch.Done || l.h.d.Batch.Steps[0].State != "ok" {
 		t.Fatal(l.h.d.Batch)
+	}
+}
+func TestRebootPause(t *testing.T) {
+	l := newLife(t)
+	l.allow()
+	a := l.connected(true)
+	n := l.h.d.Machines[a.ID]
+	l.h.hostBoot = "other"
+	n.Cool = now() + 180
+	p := readLife[struct {
+		Ticket string
+		Plan   batch
+	}](t, l.call(fixtureAdmin, fixtureGroup, "batch", M{"op": "reboot", "nodes": []string{a.ID}}))
+	if p.Plan.Steps[0].Pause <= 0 {
+		t.Fatal("missing pause in confirmation")
+	}
+	l.call(fixtureAdmin, fixtureGroup, "confirm", M{"ticket": p.Ticket})
+	b := l.h.d.Batch
+	if !strings.Contains(b.Status, "ошибок 0 · пропущено 1") {
+		t.Fatal(b.Status)
+	}
+	if !b.Done || n.Job != nil || b.Steps[0].State != "cooldown" || strings.Contains(b.Status, "с ошибками") || !strings.Contains(b.rebootText(now()), "пропущен, пауза") {
+		t.Fatal(b)
+	}
+	other := l.enroll("South", true)
+	l.post(agent.ReportPath, agent.Report{ID: other.ID, BootID: "bootB", AllowReboot: true, MemTotal: 100, MemAvail: 80}, other.Token, 200)
+	ts := now()
+	l.h.d.Batch = &batch{Op: "reboot", User: fixtureOwner, Created: ts, Width: 1, Steps: []step{{Node: a.ID, Boot: "bootA", State: "queued"}, {Node: other.ID, Boot: "bootB", State: "queued"}}}
+	l.h.advance(ts)
+	if l.h.d.Batch.Steps[0].State != "cooldown" || n.Job != nil || l.h.d.Machines[other.ID].Job == nil {
+		t.Fatal("pause stopped the next server")
+	}
+	n.Cool = ts
+	l.h.d.Batch = &batch{Op: "reboot", User: fixtureOwner, Created: ts, Steps: []step{{Node: a.ID, Boot: "bootA", State: "queued", Pause: 1}}}
+	l.h.advance(ts)
+	if n.Job == nil || l.h.d.Batch.Steps[0].State != "running" {
+		t.Fatal("expired pause blocked reboot")
 	}
 }
 func TestGroupFailure(t *testing.T) {

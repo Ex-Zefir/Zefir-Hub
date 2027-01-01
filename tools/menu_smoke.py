@@ -30,7 +30,7 @@ CERT = "/run/zefir-test.pem"
 AGENT = "/usr/local/bin/zefir-agent"
 AGENT_UNIT = "zefir-agent.service"
 AGENT_CONFIG = "/etc/zefir-agent/config.json"
-CURRENT = "v0.6.4"
+CURRENT = "v0.6.5"
 BOOT = Path("/proc/sys/kernel/random/boot_id")
 
 

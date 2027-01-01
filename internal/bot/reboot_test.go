@@ -135,6 +135,20 @@ func TestRebootBatchCancelledIfPreviewUnavailable(t *testing.T) {
 	}
 }
 
+func TestRebootPause(t *testing.T) {
+	f := setup(t)
+	next := f.b.dispatch
+	f.b.dispatch = func(ctx context.Context, user, chat, msg int64, action string, data json.RawMessage) (json.RawMessage, error) {
+		if action == "reboot" {
+			return nil, RebootPause(128)
+		}
+		return next(ctx, user, chat, msg, action, data)
+	}
+	f.command(101, -1001, "/reboot Север")
+	if !strings.Contains(f.last().Text, "2 мин 08 с") || len(f.last().Markup.Keyboard) > 0 {
+		t.Fatal(f.last())
+	}
+}
 func TestRebootWithoutGroups(t *testing.T) {
 	for _, chat := range []int64{101, -1001} {
 		f := setup(t)
