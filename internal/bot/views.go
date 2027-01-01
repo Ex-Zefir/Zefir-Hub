@@ -89,14 +89,18 @@ func spark(values []float64, ceiling float64) string {
 const pageSize = 8
 
 func (s *screen) page(action string, page, total int) (int, int, row) {
+	return s.pageWithSuffix(action, page, total, "")
+}
+
+func (s *screen) pageWithSuffix(action string, page, total int, suffix string) (int, int, row) {
 	last := max(0, (total-1)/pageSize)
 	page = min(last, max(0, page))
 	var controls row
 	if page > 0 {
-		controls = append(controls, s.btn("‹ Назад", action, strconv.Itoa(page-1)))
+		controls = append(controls, s.btn("‹ Назад", action, strconv.Itoa(page-1)+suffix))
 	}
 	if page < last {
-		controls = append(controls, s.btn("Далее ›", action, strconv.Itoa(page+1)))
+		controls = append(controls, s.btn("Далее ›", action, strconv.Itoa(page+1)+suffix))
 	}
 	return page * pageSize, min(total, (page+1)*pageSize), controls
 }
@@ -293,48 +297,77 @@ func (s *screen) lookupNode(name string) *node {
 	return found
 }
 
-func (s *screen) nodes(p int, reboot bool) {
+func (s *screen) rebootMenu(p int) {
+	// The panel orders both lists. A group containing only service checks
+	// must not occupy a slot or create an empty page of reboot targets.
+	var groups []nodeGroup
+	for _, g := range s.data.Groups {
+		if len(g.Nodes) > 0 {
+			groups = append(groups, g)
+		}
+	}
+	a, z, nav := s.page("reboots", p, len(groups))
+	var k keyboard
+	for _, g := range groups[a:z] {
+		k = append(k, row{s.btn(g.Name, "batch", g.ID)})
+	}
+	if len(nav) != 0 {
+		k = append(k, nav)
+	}
+	k = append(k, row{s.btn("Отдельные серверы", "singles", strconv.Itoa(a/pageSize))})
+	title := "Выберите группу или сервер для перезагрузки."
+	if len(groups) == 0 {
+		title = "Выберите сервер для перезагрузки."
+	}
+	s.showBanner(title, k, "tg-reboot.jpg")
+}
+
+func (s *screen) rebootServers(p, back int) {
+	parent := strconv.Itoa(back)
+	list := s.data.Nodes
+	a, z, nav := s.pageWithSuffix("singlePage", p, len(list), ":"+parent)
+	var k keyboard
+	for _, n := range list[a:z] {
+		k = append(k, row{s.btn(n.Name, "reboot", n.ID)})
+	}
+	if len(nav) != 0 {
+		k = append(k, nav)
+	}
+	k = append(k, row{s.btn("‹ К выбору", "reboots", parent)})
+	title := "Выберите сервер для перезагрузки"
+	if len(list) == 0 {
+		title = "Нет доступных серверов."
+	}
+	s.showBanner(title, k, "tg-reboot.jpg")
+}
+
+func (s *screen) nodes(p int) {
 	list := s.data.Nodes
 	title := fmt.Sprintf("Серверы · %d", len(list))
-	action, target := "vps", "node"
-	if reboot {
-		action, target = "reboots", "reboot"
-		title = "Выберите VPS для перезагрузки. Потребуется подтверждение."
-	}
 	if len(list) == 0 {
 		title = "VPS пока не зарегистрированы."
 	}
-	a, z, nav := s.page(action, p, len(list))
+	a, z, nav := s.page("vps", p, len(list))
 	var k keyboard
-	if reboot && len(s.data.Groups) > 0 {
-		k = append(k, row{s.btn("Группы VPS", "batches", "0")})
-	}
 	for _, n := range list[a:z] {
-		label := n.Name
-		if !s.group() {
-			if n.Last == 0 {
-				label = "⚪ " + label
-			} else if time.Now().Unix()-n.Last >= 3*int64(s.data.Settings.Interval) {
-				label = "🔴 " + label
+		label := "⚪ " + n.Name
+		if n.Last != 0 {
+			if time.Now().Unix()-n.Last >= 3*int64(s.data.Settings.Interval) {
+				label = "🔴 " + n.Name
 			} else {
-				label = "🟢 " + label + " · CPU " + pct(n.Report.CPU)
+				label = "🟢 " + n.Name + " · CPU " + pct(n.Report.CPU)
 			}
 		}
-		k = append(k, row{s.btn(label, target, n.ID)})
+		k = append(k, row{s.btn(label, "node", n.ID)})
 	}
 	if len(nav) > 0 {
 		k = append(k, nav)
 	}
-	if s.group() {
-		k = append(k, row{s.btn("Отмена", "close", "")})
-	} else {
-		r := row{s.btn("＋ Подключить", "register", "")}
-		if s.owner() {
-			r = append(r, s.btn("Через SSH", "ssh", ""))
-		}
-		k = append(k, r, s.nav())
+	r := row{s.btn("＋ Подключить", "register", "")}
+	if s.owner() {
+		r = append(r, s.btn("Через SSH", "ssh", ""))
 	}
-	s.show(title, k)
+	s.show(title, append(k, r, s.nav()))
 }
 
 func (s *screen) server(action, arg string) {

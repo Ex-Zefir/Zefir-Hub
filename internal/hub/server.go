@@ -21,7 +21,7 @@ import (
 	"zefir/internal/bot"
 )
 
-//go:embed web
+//go:embed web/*.css web/*.js web/*.html web/*.svg web/*.jpg web/*.webp
 var files embed.FS
 var siteURL = regexp.MustCompile(`^https://[a-zA-Z0-9.-]+(:[0-9]{1,5})?$`)
 
@@ -271,8 +271,9 @@ func (h *Hub) routes() http.Handler {
 	web, _ := fs.Sub(files, "web")
 	static := http.FileServer(http.FS(web))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/hub.png" {
-			w.Header().Set("Cache-Control", "private, max-age=86400")
+		switch r.URL.Path {
+		case "/logo.webp", "/mascot.jpg", "/wave.svg", "/tg-overview.jpg", "/tg-reboot.jpg":
+			w.Header().Set("Cache-Control", "public, max-age=86400")
 		}
 		static.ServeHTTP(w, r)
 	})

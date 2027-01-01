@@ -26,7 +26,6 @@ const pages={home:'Обзор',services:'Сервисы',nodes:'Серверы',
 const pageIcon=k=>({groups:'cloud',nodes:'server',services:'pulse'}[k]||k)
 const btn=(a,t,c='',i='',id='')=>`<button type="button" class="${c}" data-action="${a}" data-id="${esc(id)}" aria-label="${esc(t||i)}">${i?ico(i):''}${esc(t)}</button>`
 const badge=(s,t)=>`<span class="badge ${s}"><i class="dot"></i>${esc(t||labels[s])}</span>`
-const logo=`<a href="#home" class="logo" aria-label="Zefir.ink Hub"></a>`
 const section=(name,after='')=>`<div class="section row"><h2>${name}</h2>${after}</div>`
 const empty=t=>`<div class="card empty">${t}</div>`
 const bar=(n,cl='up')=>`<div class="barrow"><i class="${cl}" style="width:${Math.min(100,Math.max(0,+n||0))}%"></i></div>`
@@ -77,9 +76,18 @@ dlg.onsubmit=async ev=>{
  }catch(e){if(dlg.contains(f))fail(e)}
  finally{b.disabled=false;b.textContent=initial}
 }
-function hero(title,text,condition,pose){
- return `<div class="hero"><section>${condition}<h2>${esc(title)}</h2><p>${esc(text)}</p></section><div class="raccoon ${pose}" role="img" aria-label="Енот Zefir"></div></div>`
+function hero(title,accent,text,condition,pose,actions){
+ return `<section class="hero"><div class="intro">${condition}<h1>${esc(title)}<span>${esc(accent)}</span></h1><p>${esc(text)}</p><div class="raccoon ${pose}" role="img" aria-label="Енот Zefir"></div></div>
+ ${actions?`<div class="dock quick">${actions}</div>`:''}</section>`
 }
+function brand(){
+ return '<a href="#home" class="logo" aria-label="Zefir.ink Hub"><img src="/logo.webp" alt="Zefir.ink"><sub>HUB</sub></a>'
+}
+function masthead(isPublic=false){
+ const profile=isPublic?'':btn('profile',admin()?'Владелец':'Администратор','profileLink','')
+ return `<header class="mast">${brand()}${isPublic?'':`<nav aria-label="Разделы" class="nav">${nav(true)}${btn('menu','Ещё',Object.keys(pages).slice(4).includes(active)?'sel':'','more')}</nav>`}${isPublic?'':profile}</header>`
+}
+
 function cards(services,privateView){
  if(!services.length)return empty(privateView?'Добавьте первый сервис для проверки через Globalping.':'Пока нет опубликованных сервисов.')
  return `<div class="grid">${services.map(s=>`<article class="card">
@@ -93,23 +101,36 @@ function cards(services,privateView){
 function publicPage(){
  const a=pub.services,b=a.filter(s=>state(s)==='up').length
  const bad=a.some(s=>['down','partial'].includes(state(s)))
- return `<main class="public"><div class="top">${logo}<div class="actions">${st?'<a class="btn" href="#home">В панель</a>':pub.demo?btn('demo','Открыть демо','primary'):btn('login','Вход через Telegram','','open')}</div></div>
- ${hero(bad?'Есть перебои в сети':!a.length?'Статус сервисов':b===a.length?'Все сервисы доступны':'Ожидаем результаты','Проверяем доступность сети через Globalping. Передача данных через прокси не проверяется.',badge(bad?'partial':'up',pub.demo?'Демонстрация':'Zefir.ink · Статус сети'),bad?'right':'left')}
- ${section('Сервисы',btn('refresh','Обновить','ghost','versions'))}${cards(a,false)}</main>`
+ const status=bad?'Есть перебои':!a.length?'Нет проверок':b===a.length?'Все сервисы доступны':'Ожидаем результаты'
+ const enter=st?'<a class="btn primary" href="#home">В панель '+ico('arrow')+'</a>':pub.demo?btn('demo','Открыть демо','primary','arrow'):btn('login','Вход через Telegram','primary','open')
+ return `<main class="public">${masthead(true)}
+ ${hero('Статус','сети',a.length?`Доступно сервисов · ${b} из ${a.length}`:'Открытая страница Zefir.ink',badge(bad?'partial':b===a.length&&a.length?'up':'unknown',status),bad?'point':b===a.length&&b?'good':'',enter+btn('refresh','Обновить','','versions'))}
+ <div class="section"><h2>Сервисы</h2><p class="sub">Globalping проверяет сетевую доступность. Передача данных через прокси не проверяется.</p></div>${cards(a,false)}</main>`
+}
+function metric(label,n,total,icon,cls=''){
+ const val=total?Math.round(n/total*100):0
+ return `<div class="card metric ${cls}"><div><div class="mini">${ico(icon)} ${label}</div><strong>${n} <small>из ${total}</small></strong></div>
+ <div class="ring" style="--percent:${val}%"><b>${total?val+'%':'—'}</b></div></div>`
 }
 function overview(){
  const a=list(st.alerts),up=st.services.filter(s=>state(s)==='up').length,onlineCount=st.nodes.filter(online).length
- const stat=(l,n,t,k)=>`<div class="card"><div class="row low">${l}${ico(k)}</div><div class="statVal"><strong>${n}</strong><small>${t}</small></div></div>`
- const sub=st.services.length?`${up} из ${st.services.length} сервисов доступны. ${onlineCount} из ${st.nodes.length} агентов на связи.`:'Подключите сервер или добавьте первый сервис для проверки сети.'
- const title=a.length?'Требуется внимание':!st.services.length&&!st.nodes.length?'Добро пожаловать':up===st.services.length&&onlineCount===st.nodes.length?'Всё в порядке':'Состояние сети'
- return `${a.length?`<div class="block" style="margin-bottom:10px">${a.slice(0,4).map(v=>`<div class="row alert"><div class="flex">${ico('alert')}<b>${esc(v.text)}</b></div><small>${ts(v.at)}</small></div>`).join('')}</div>`:''}
- ${hero(title,sub,badge(a.length?'down':'up',a.length?'Открытых инцидентов · '+a.length:'Нет активных инцидентов'),a.length?'right':'')}
- <div class="stats">${stat('Сервисы',up,'из '+st.services.length,'pulse')}${stat('VPS онлайн',onlineCount,'из '+st.nodes.length,'server')}${stat('Globalping',st.quota.used,'из '+st.settings.budget+' / ч','cloud')}</div>
+ const hasData=st.services.length+st.nodes.length>0
+ const healthy=hasData&&!a.length&&up===st.services.length&&onlineCount===st.nodes.length
+ const status=!hasData?'Первая настройка':a.length?'Инциденты · '+a.length:healthy?'Всё в порядке':'Нет открытых инцидентов'
+ const sub=st.demo?'Демонстрационные данные':hasData?'Обновлено в '+new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Добавьте первый сервер или сервис'
+ const controls=btn('addService','Добавить сервис','primary','add')+btn('addNode','Подключить VPS','','server')+btn('refresh','Обновить','','versions')
+ return `<div class="dashboard">
+ ${hero('Обзор','сети',sub,badge(a.length?'down':'up',status),a.length?'point':'',controls)}
+ <div class="stats">${metric('Сервисы доступны',up,st.services.length,'pulse')}${metric('Серверы на связи',onlineCount,st.nodes.length,'server','rose')}</div>
+ </div>
+ ${a.length?`<section class="incidents card"><div class="row"><h2>${ico('alert')} Открытые инциденты</h2><a href="#history">Журнал ${ico('arrow')}</a></div>${a.slice(0,4).map(v=>`<div class="row item"><b>${esc(v.text)}</b><small>${ts(v.at)}</small></div>`).join('')}</section>`:''}
+ <div class="ribbon row"><div class="mini">${ico('cloud')} Globalping</div><div class="quota"><span>${num(st.quota.used)} из ${num(st.settings.budget)} тестов за час</span>${bar(st.quota.used*100/Math.max(1,st.settings.budget))}</div>${btn('prefs','Лимиты','','prefs')}</div>
  <div class="split"><div>${section('Доступность',btn('services','Все сервисы','ghost','arrow'))}
- <div class="card">${st.services.slice(0,6).map(s=>`<div class="item"><div class="row"><b class="listname">${esc(s.name)}</b>${badge(state(s),s.paused?'Пауза':ms(s)?num(ms(s))+' мс':'')}</div>${track(s.history,60)}</div>`).join('')||btn('addService','Добавить сервис','','add')}</div></div>
+ <div class="card">${st.services.slice(0,6).map(s=>`<div class="item"><div class="row"><button class="listname" data-action="service" data-id="${esc(s.id)}">${esc(s.name)}</button>${badge(state(s),s.paused?'Пауза':ms(s)?num(ms(s))+' мс':'')}</div>${track(s.history,60)}</div>`).join('')||btn('addService','Добавить сервис','','add')}</div></div>
  <div>${section('Серверы',btn('nodes','Все VPS','ghost','arrow'))}
- <div class="card">${st.nodes.slice(0,6).map(n=>`<div class="item"><div class="row"><b>${esc(n.name)}</b>${badge(online(n)?'up':'unknown',online(n)?'CPU '+num(n.report.cpu)+'%':'Не на связи')}</div>${bar(n.report.cpu,n.report.cpu>90?'down':'up')}<div class="sub">${size(n.report.rxRate)}/с ↓ · ${size(n.report.txRate)}/с ↑</div></div>`).join('')||btn('addNode','Подключить VPS','','add')}</div></div></div>`
+ <div class="card">${st.nodes.slice(0,6).map(n=>`<div class="item"><div class="row"><button class="listname" data-action="node" data-id="${esc(n.id)}">${esc(n.name)}</button>${badge(online(n)?'up':'unknown',online(n)?'CPU '+num(n.report.cpu)+'%':'Не на связи')}</div>${bar(n.report.cpu,n.report.cpu>90?'down':'up')}<div class="sub">${size(n.report.rxRate)}/с ↓ · ${size(n.report.txRate)}/с ↑</div></div>`).join('')||btn('addNode','Подключить VPS','','add')}</div></div></div>`
 }
+
 const ram=r=>r.memTotal?(1-r.memAvail/r.memTotal)*100:0
 function agentLine(n){
  const a=n.agent||{}, r=n.report
@@ -155,7 +176,7 @@ function nodes(){
  }).join('')}</div>`:empty('Подключите первый VPS через SSH или установочной командой.')
 }
 function nav(part=false){
- return Object.entries(pages).slice(0,part?4:8).map(([k,v])=>`${k==='prefs'?'<div class="eyebrow">Управление</div>':''}<a href="#${k}" class="${active===k?'sel':''}">${ico(pageIcon(k))}${v}${!part&&k==='home'&&st.alerts.length?'<small>'+st.alerts.length+'</small>':''}</a>`).join('')
+ return Object.entries(pages).slice(0,part?4:8).map(([k,v])=>`${k==='prefs'?'<div class="eyebrow">Управление</div>':''}<a href="#${k}" class="${active===k?'sel':''}">${ico(pageIcon(k))}${v}${!part&&k==='home'&&st.alerts?.length?'<small>'+st.alerts.length+'</small>':''}</a>`).join('')
 }
 const opLabels={reboot:'Перезагрузить VPS',start:'Запустить',stop:'Остановить',restart:'Перезапустить'}
 const groupList=()=>list(st.groups)
@@ -168,8 +189,8 @@ function groupView(){
  const progress=b?`<div class="card block"><h2>${b.Done?'Последняя операция':'Выполняется'}</h2><p style="white-space:pre-line">${esc(b.Status)}</p>${b.Steps.map(s=>`<div class="row item"><b>${esc(s.Name)} ${esc(s.Target)}</b><small>${esc(s.Detail||({queued:'В очереди',running:'Запуск',skipped:'Пропущено',ok:'Готово',failed:'Ошибка'})[s.State])}</small></div>`).join('')}</div>`:''
  const cards=groupList().map(g=>{
  const nodes=st.nodes.filter(n=>list(g.Nodes).includes(n.id)),services=st.services.filter(s=>list(g.Services).includes(s.id))
- return `<details class="card block" data-group="${g.ID}" ${collapsed.has(g.ID)?'':'open'}>
- <summary style="cursor:pointer"><b>${esc(g.Name)}</b> · ${nodes.length} VPS · ${services.length} сервисов</summary>
+ return `<details class="card collection" data-group="${g.ID}" ${collapsed.has(g.ID)?'':'open'}>
+ <summary><b>${esc(g.Name)}</b> <small>VPS · ${nodes.length} &nbsp; Сервисы · ${services.length}</small></summary>
  <p class="low">${g.Width===1?'Последовательно':g.Width?'По '+g.Width+' за раз':'Одновременно'} · ${g.Continue?'Продолжить':'Остановить'} при ошибке</p>
  ${nodes.map(n=>`<div class="row item">${btn('node',n.name+(n.id===st.panelNode?' · Панель':''),'ghost','server',n.id)}${badge(online(n)?'up':'down',online(n)?'На связи':'Нет связи')}</div>`).join('')}
  ${services.map(s=>`<div class="row item">${btn('service',s.name,'ghost','pulse',s.id)}<small>${esc(st.bindings?.[s.id]?.Target||'Без привязки')}</small></div>`).join('')}
@@ -217,12 +238,15 @@ function multiForm(groups){
  modal(groups?'Выбрать группы':'Выбрать VPS',(groups&&admin()?select('op','Действие',{reboot:'Перезагрузить VPS',restart:'Перезапустить сервисы'},'reboot'):'')+checkedRows(items)+(groups?'<p>Совпадения учитываются один раз. Применяются самые строгие правила выбранных групп.</p>':field('width','VPS за раз · 0 все сразу',1,'number','min=0 max=100 required')+box('proceed','Продолжать при ошибке',false)),'Продолжить',async d=>{await planBatch({op:d.op||'reboot',[groups?'groups':'nodes']:selectedRows(items,d),width:+d.width||0,continue:!!d.proceed});return false})
 }
 function panel(){
- const head=(admin()&&['nodes','services','groups'].includes(active)?btn('order','Порядок','','',active):'')+(active==='groups'?(admin()?btn('collection','Создать группу','primary','add'):''):active==='home'?btn('addService','Добавить сервис','primary','add'):active==='services'?btn('import','Импорт','','import')+btn('addService','Сервис','primary','add'):active==='nodes'?btn('addNode','Подключить VPS','primary','add'):btn('refresh','Обновить','ghost','versions'))
+ const head=(admin()&&['nodes','services','groups'].includes(active)?btn('order','Порядок','','',active):'')+(active==='groups'?(admin()?btn('collection','Создать группу','primary','add'):''):active==='services'?btn('import','Импорт','','import')+btn('addService','Сервис','primary','add'):active==='nodes'?btn('addNode','Подключить VPS','primary','add'):btn('refresh','Обновить','ghost','versions'))
  const body={groups:groupView,home:overview,services:()=>`<div class="row card" style="margin-bottom:18px"><div><b>Globalping · ${estimate()} тестов/ч по плану</b><div class="sub">${st.quota.used} из ${st.settings.budget} за час · Остаток API ${st.quota.remaining<0?'неизвестен':st.quota.remaining}</div></div>${btn('prefs','Лимиты','ghost','prefs')}</div>${cards(st.services,true)}`,nodes,people,prefs,history:journal,versions}
- return `<aside class="aside">${logo}<nav class="navset">${nav()}<a href="#public">${ico('open')}Статус сети</a></nav><div class="foot"><small>Zefir Hub ${esc(st.version)}</small><div class="profile"><div class="avatar">Z</div><div><b>${admin()?'Владелец':'Администратор'}</b><br><small>ID ${st.user}</small></div>${btn('logout','','ghost','exit')}</div></div></aside>
- <main><div class="row mob">${logo}${btn('logout','Выйти','ghost','exit')}</div><div class="top"><div><h1>${pages[active]}</h1><p class="low">${st.demo?'Демонстрационные данные':active==='services'?'Сетевые проверки без авторизации в прокси':new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'})}</p></div><div class="actions">${head}</div></div>${body[active]()}</main>
- <nav class="mob nav">${nav(true)}${btn('menu','Ещё','ghost','more')}</nav>`
+ const heading=active==='home'?'':`<div class="top"><div><h1>${pages[active]}</h1>${active==='services'?'<p class="low">Сетевые проверки без авторизации в прокси</p>':''}</div><div class="actions">${head}</div></div>`
+ return `<main class="page-${active}">${masthead()}${heading}${body[active]()}</main>`
 }
+function profileMenu(){
+ return `<div class="row"><div><b>${admin()?'Владелец':'Администратор'}</b><p class="sub">Telegram ID ${st.user}</p></div><small>Zefir Hub ${esc(st.version)}</small></div><nav class="navset">${nav()}<a href="#public">${ico('open')}Статус сети</a></nav>${btn('logout','Выйти','ghost','exit')}`
+}
+
 function people(){
  return `<div class="split"><div class="card block"><h2>Пользователи Telegram</h2>${[st.owner,...st.admins].map(u=>`<div class="row item"><div><b>${u}</b><p class="sub">${u===st.owner?'Владелец':'Администратор'} · ${esc(st.contacts?.[u]||'Доставка не проверена')}</p></div><div class="actions">${admin()||u===st.user?btn('test','Тест','','',u):''}${admin()&&u!==st.owner?btn('revoke','Отозвать','danger','',u):''}</div></div>`).join('')}${admin()?btn('grant','Назначить администратора','primary','add'):''}</div>
  <div class="card block"><h2>Разрешённая группа</h2><p class="mono">${st.settings.group||'Группа не задана'}</p><p class="low">Получите ID командой /chatid в группе. Бот отправит его владельцу лично. Перезагрузка доступна всем администраторам панели для любого VPS.</p>${admin()?btn('group','Изменить группу'):''}</div></div>`
@@ -360,7 +384,7 @@ async function action(a,id){
  case 'rebootGroup':case 'restartGroup':await planBatch({op:a==='rebootGroup'?'reboot':'restart',groups:[id]});break
  case 'multi':case 'someNodes':multiForm(a==='multi');break
  case 'dropGroup':modal('Удалить группу?','Серверы и сервисы сохранятся.','Удалить',()=>api('collection',{id,remove:true}));break
- case 'menu':modal('Zefir Hub',`<nav class="navset">${nav()}<a href="#public">Статус сети</a></nav>`);break
+ case 'profile':case 'menu':modal('Zefir.ink',profileMenu());break
  case 'addService':case 'editService':serviceForm(s);break
  case 'import':importDialog();break
  case 'service':

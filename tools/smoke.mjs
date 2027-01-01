@@ -1,4 +1,5 @@
 // Run from the project root using Node.js 22+ and a local Chrome installation.
+import {pathToFileURL} from 'node:url'
 import {spawn} from 'node:child_process'
 import {mkdtempSync,writeFileSync,mkdirSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -29,9 +30,26 @@ try{
  const snap=async label=>{await delay(240);const result=await call('Page.captureScreenshot',{format:'png'});writeFileSync(join(out,label+'.png'),Buffer.from(result.data,'base64'))}
  const resize=async(width,height)=>{await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<600,deviceScaleFactor:1});await delay(80)}
  await call('Runtime.enable');await call('Page.enable')
+ if(process.argv.includes('--banners')){
+  await resize(1080,304)
+  for(const name of ['overview','reboot']){
+   const file=pathToFileURL(resolve('tools/telegram-banner.html')).href+'#'+name
+   await call('Page.navigate',{url:file})
+   await wait("location.hash==='#"+name+"' && document.readyState==='complete' && document.images.length===2 && [...document.images].every(i=>i.naturalWidth)")
+   await delay(250)
+   const image=await call('Page.captureScreenshot',{format:'jpeg',quality:94})
+   writeFileSync(resolve('internal/hub/web/tg-'+name+'.jpg'),Buffer.from(image.data,'base64'))
+  }
+  await call('Browser.close')
+  console.log('Rendered Telegram menu headers')
+ }else{
  await resize(1360,960);await call('Page.navigate',{url})
  await wait('!!document.querySelector(".stats")')
  await snap('overview')
+ await js("document.querySelector('[data-action=menu]').click()")
+ await wait("dlg.open && dlg.querySelector('a[href=\"#versions\"]')")
+ await js("dlg.querySelector('a[href=\"#versions\"]').click()")
+ await wait("!dlg.open && !!document.querySelector('main.page-versions')")
  await js("location.hash='groups'");await wait('!!document.querySelector("main [data-action=collection]")')
  await js("document.querySelector('main [data-action=collection]').click();dlg.querySelector('[name=name]').value='Example';dlg.querySelector('[name=item_node0]').checked=true;dlg.querySelector('[name=item_srv0]').checked=true;dlg.querySelector('form').requestSubmit()")
  await wait("!dlg.open&&app.innerText.includes('Example')")
@@ -41,14 +59,15 @@ try{
  const old=await js("st.nodes[0].id")
  await js("document.querySelector('main [data-action=order]').click();dlg.querySelector('[data-move=down]').click();dlg.querySelector('form').requestSubmit()")
  await wait("!dlg.open&&st.nodes[0].id!=="+JSON.stringify(old))
- for(const w of [1360,390,320]){
+ for(const w of [1360,1000,768,390,320]){
  await resize(w,w===1360?960:844)
  for(const name of ['home','services','nodes','groups','people','history','prefs','versions','public']){
  await js("location.hash='"+name+"'");await delay(140)
- if(w===390&&['home','nodes','public'].includes(name))await snap('mobile-'+name)
+ await wait(`!!document.querySelector('main.${name==='public'?'public':'page-'+name}')`)
+ if(w===390&&['home','groups','nodes','public'].includes(name))await snap('mobile-'+name)
  if(w===1360&&name==='public')await snap('public')
  const extra=await js('document.documentElement.scrollWidth-innerWidth')
- if(extra>0)console.log('overflow',w,name,extra)
+ assert.ok(extra<=0,`overflow on ${name} at ${w}px by ${extra}px`)
  }
  }
  await resize(1170,880)
@@ -78,8 +97,9 @@ try{
  await js("dlg.querySelector('input').value='23456';dlg.querySelector('form').requestSubmit()")
  await wait("app.innerText.includes('23456')")
  assert.deepEqual(errors,[])
- console.log('PASS UI 1360 / 390 / 320, registration, service, import, admin')
+ console.log('PASS UI 1360 / 1000 / 768 / 390 / 320, navigation, groups, registration, service, import, admin')
  await call('Browser.close')
+ }
 }finally{
  clearTimeout(timeout);ws?.close();panel.kill();browser?.kill();await delay(650)
  if(work.startsWith(join(tmpdir(),'hub-smoke-')))rmSync(work,{force:true,recursive:true,maxRetries:3})

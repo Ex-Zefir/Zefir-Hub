@@ -13,12 +13,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 type Dispatcher func(ctx context.Context, userID, chatID, messageID int64, action string, data json.RawMessage) (json.RawMessage, error)
@@ -200,7 +202,7 @@ func clampText(s string, n int) string {
 	return s
 }
 
-func (b *Bot) show(ctx context.Context, chatID, messageID, thread int64, text string, keys keyboard) (int64, error) {
+func (b *Bot) show(ctx context.Context, chatID, messageID, thread int64, text string, keys keyboard, art string) (int64, error) {
 	p := payload{"chat_id": chatID, "text": clampText(text, 4050), "link_preview_options": payload{"is_disabled": true}}
 	if keys == nil {
 		keys = keyboard{}
@@ -219,25 +221,53 @@ func (b *Bot) show(ctx context.Context, chatID, messageID, thread int64, text st
 		}
 	}
 	var sent message
+	// Keep one message throughout a confirmation. Rich menus and plain progress
+	// messages both use editMessageText, including after a hub restart.
+	if art != "" && strings.HasPrefix(b.panel, "https://") {
+		rich := maps.Clone(p)
+		delete(rich, "text")
+		delete(rich, "link_preview_options")
+		rich["rich_message"] = payload{"blocks": []payload{
+			{"type": "photo", "photo": payload{"type": "photo", "media": b.panel + "/" + art}},
+			{"type": "paragraph", "text": p["text"]},
+		}}
+		m := method
+		if messageID == 0 {
+			m = "sendRichMessage"
+		}
+		err := b.call(ctx, m, rich, &sent)
+		if err == nil {
+			return sent.ID, nil
+		}
+		// A definite refusal can occur in text-only groups or on older Bot API
+		// servers. Never send twice when delivery is uncertain.
+		var refusal *apiError
+		if !errors.As(err, &refusal) || (refusal.code != 400 && refusal.code != 403 && refusal.code != 404) {
+			return 0, err
+		}
+	}
+	if first, _, ok := strings.Cut(p["text"].(string), "\n"); ok && len(first) > 0 && len(first) < 180 {
+		p["entities"] = []payload{{"type": "bold", "offset": 0, "length": len(utf16.Encode([]rune(first)))}}
+	}
 	err := b.call(ctx, method, p, &sent)
 	return sent.ID, err
 }
 
 func (b *Bot) Send(ctx context.Context, chatID int64, text string) (int64, error) {
-	return b.show(ctx, chatID, 0, 0, text, nil)
+	return b.show(ctx, chatID, 0, 0, text, nil, "")
 }
 func (b *Bot) Edit(ctx context.Context, chatID, messageID int64, text string) error {
 	if messageID <= 0 {
 		return errors.New("нужен идентификатор сообщения")
 	}
-	_, err := b.show(ctx, chatID, messageID, 0, text, nil)
+	_, err := b.show(ctx, chatID, messageID, 0, text, nil, "")
 	return err
 }
 func (b *Bot) Notify(ctx context.Context, chatID int64, text string) error {
 	if chatID <= 0 {
 		return errors.New("нужен личный чат Telegram")
 	}
-	_, err := b.show(ctx, chatID, 0, 0, text, keyboard{{{Text: "Открыть сводку", Data: "menu"}}})
+	_, err := b.show(ctx, chatID, 0, 0, text, keyboard{{{Text: "Открыть сводку", Data: "menu"}}}, "")
 	return err
 }
 

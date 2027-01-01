@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"zefir/internal/agent"
 	"zefir/internal/checks"
@@ -50,11 +51,12 @@ type node struct {
 		CPU, RAM, RX, TX float64
 	}
 }
+type nodeGroup struct {
+	ID, Name string
+	Nodes    []string
+}
 type state struct {
-	Groups []struct {
-		ID, Name string
-		Nodes    []string
-	}
+	Groups   []nodeGroup
 	Version  string
 	Owner    int64
 	Admins   []int64
@@ -154,6 +156,10 @@ func (s *screen) btn(label, action, arg string) button {
 	s.pending[key] = t
 	v := button{Text: clampText(label, 56), Data: key}
 	switch action {
+	case "batch", "reboot":
+		v.Text = label
+	case "singles":
+		v.Style = "primary"
 	case "confirm", "delete", "executeUpdate", "confirmAgent", "revoke":
 		v.Style = "danger"
 	case "save", "applySettings", "nodeSave":
@@ -167,7 +173,10 @@ func (s *screen) mini(label, path string) button {
 func (s *screen) nav() row { return row{s.btn("‹ В меню", "menu", "")} }
 
 func (s *screen) show(text string, k keyboard) bool {
-	id, err := s.bot.show(s.ctx, s.chat, s.msg, s.thread, text, k)
+	return s.showBanner(text, k, "")
+}
+func (s *screen) showBanner(text string, k keyboard, art string) bool {
+	id, err := s.bot.show(s.ctx, s.chat, s.msg, s.thread, text, k, art)
 	if err != nil || id <= 0 {
 		log.Printf("telegram message: %v", err)
 		return false
@@ -302,9 +311,6 @@ func (b *Bot) handle(ctx context.Context, u update) {
 		}
 		return
 	}
-	if s.group() {
-		slices.SortFunc(s.data.Nodes, func(a, b node) int { return strings.Compare(a.Name, b.Name) })
-	}
 	if interactive {
 		s.input(arg)
 		return
@@ -344,16 +350,13 @@ func (s *screen) command(cmd, arg string) {
 	case "services", "vps":
 		s.route(cmd, "0")
 	case "reboot", "node", "editnode", "deletenode":
-		if arg == "" {
-			s.nodes(0, cmd == "reboot")
-			return
+		if n := s.lookupNode(arg); arg != "" && n != nil {
+			s.route(cmd, n.ID)
+		} else if cmd == "reboot" {
+			s.rebootMenu(0)
+		} else {
+			s.nodes(0)
 		}
-		n := s.lookupNode(arg)
-		if n == nil {
-			s.nodes(0, cmd == "reboot")
-			return
-		}
-		s.route(cmd, n.ID)
 	case "service", "edit", "delete", "check":
 		v := s.lookupService(arg)
 		if v == nil {
@@ -391,7 +394,7 @@ func (s *screen) command(cmd, arg string) {
 }
 
 func (s *screen) route(action, arg string) {
-	if s.group() && !slices.Contains([]string{"reboots", "reboot", "batch", "batches", "cancel", "confirm", "close"}, action) {
+	if s.group() && !slices.Contains([]string{"reboots", "singles", "singlePage", "reboot", "batch", "cancel", "confirm"}, action) {
 		return
 	}
 	if !s.group() && !isFormAction(action) {
@@ -417,19 +420,15 @@ func (s *screen) route(action, arg string) {
 		s.editService(nil)
 	case "register":
 		s.configure("register", "")
-	case "batches":
-		a, z, nav := s.page("batches", page, len(s.data.Groups))
-		var k keyboard
-		for _, g := range s.data.Groups[a:z] {
-			if len(g.Nodes) > 0 {
-				k = append(k, row{s.btn(g.Name, "batch", g.ID)})
-			}
-		}
-		if len(nav) > 0 {
-			k = append(k, nav)
-		}
-		k = append(k, row{s.btn("Назад", "reboots", "0")})
-		s.show("Выберите группу VPS", k)
+	case "reboots":
+		s.rebootMenu(page)
+	case "singles":
+		s.rebootServers(0, page)
+	case "singlePage":
+		server, parent, _ := strings.Cut(arg, ":")
+		index, _ := strconv.Atoi(server)
+		back, _ := strconv.Atoi(parent)
+		s.rebootServers(index, back)
 	case "batch":
 		var plan struct {
 			Ticket string
@@ -445,6 +444,18 @@ func (s *screen) route(action, arg string) {
 		}
 		if err := s.call("batch", payload{"groups": []string{arg}, "op": "reboot"}, &plan); err != nil {
 			s.failure(err)
+			return
+		}
+		if plan.Ticket == "" {
+			s.failure(errors.New("запрос на перезагрузку группы не создан"))
+			return
+		}
+		cancel := func() {
+			_ = s.call("cancel", payload{"ticket": plan.Ticket}, nil)
+		}
+		if len(plan.Plan.Steps) == 0 {
+			cancel()
+			s.failure(errors.New("в группе нет серверов для перезагрузки"))
 			return
 		}
 		var names []string
@@ -466,19 +477,26 @@ func (s *screen) route(action, arg string) {
 		} else {
 			body += " · остановиться при ошибке"
 		}
-		if len([]rune(body)) > 3600 {
-			s.show("Слишком много серверов для подтверждения в чате. Откройте панель.", nil)
+		body += "\nПодтвердите за 60 секунд."
+		// Never ask the user to confirm a batch if any target would be hidden.
+		if len(utf16.Encode([]rune(body))) > 3600 {
+			cancel()
+			k := keyboard{{s.btn("‹ К выбору", "reboots", "0")}}
+			if !s.group() {
+				k = append(k, s.nav())
+			}
+			s.show("Список серверов не помещается в сообщение. Для подтверждения откройте панель.", k)
 			return
 		}
-		s.show(body+"\nПодтвердите за 60 секунд.", keyboard{{s.btn("Перезагрузить", "confirm", plan.Ticket), s.btn("Отмена", "cancel", plan.Ticket)}})
-	case "vps", "reboots":
-		s.nodes(page, action == "reboots")
+		if !s.show(body, keyboard{{s.btn("Перезагрузить", "confirm", plan.Ticket), s.btn("Отмена", "cancel", plan.Ticket)}}) {
+			cancel()
+		}
+	case "vps":
+		s.nodes(page)
 	case "node", "editnode", "deletenode", "removeNode", "metrics", "reboot":
 		s.server(action, arg)
 	case "askAgent", "confirmAgent":
 		s.upgradeAgent(action, arg)
-	case "close":
-		s.show("Выбор отменён.", nil)
 	case "confirm", "cancel":
 		s.finishReboot(action, arg)
 	case "ssh", "import":
@@ -507,7 +525,7 @@ func (s *screen) route(action, arg string) {
 }
 
 func (s *screen) home() {
-	title := fmt.Sprintf("Zefir.ink HUB  ·  %s\n\n", s.data.Version)
+	title := fmt.Sprintf("Сводка · %s\n\n", s.data.Version)
 	if len(s.data.Alerts) == 0 {
 		title += "🟢 Открытых инцидентов нет"
 	} else {
@@ -524,7 +542,7 @@ func (s *screen) home() {
 		{s.btn("Настройки", "settings", ""), s.btn("Доступ", "admins", "")},
 		{s.btn("Версии", "versions", ""), s.btn("Журнал", "audit", "0"), s.btn("Команды", "help", "")},
 	}
-	s.show(title, k)
+	s.showBanner(title, k, "tg-overview.jpg")
 }
 func (s *screen) help() {
 	text := "Zefir.ink HUB  ·  Команды\n\n/start — сводка\n/login — разовый вход\n/id — ваш ID\n/cancel — выйти из диалога\n\n/services — проверки\n/add — новый сервис\n/import — защищённый импорт\n/service, /edit, /check, /delete — добавьте имя или ID сервиса\n\n/vps — серверы\n/ssh — установка по SSH\n/register — регистрация агента\n/node, /editnode, /deletenode, /reboot — добавьте псевдоним или ID VPS\n\n/settings — настройки\n/set interval 30 — период отчётов в секундах. Другие поля — days и detail\n/admins — доступ\n/test — проверка доставки\n/versions — версии"

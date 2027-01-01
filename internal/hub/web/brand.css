@@ -1,0 +1,26 @@
+/* Shared Zefir.ink subscription artwork, header and glass controls. */
+:root{color-scheme:dark;--bg:#080e16;--panel:#14202d;--stroke:#cfedff25;--text:#f6fafb;--low:#b3c5d3;--mint:#76f6d6;--pink:#ff95c0;--yellow:#ffc878;--quiet:#536881;--font:"Segoe UI",Arial,sans-serif}
+html{background:var(--bg);color:var(--text);font:15px/1.48 var(--font);font-variant-numeric:tabular-nums}
+body{margin:0;min-height:100dvh;isolation:isolate}
+body:before,body:after,.dust{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1}
+body:before{background:radial-gradient(ellipse at 10% 12%,#0e555b85,transparent 47%),radial-gradient(ellipse at 92% 70%,#62345865,transparent 46%),linear-gradient(130deg,#081019,#0c1323 65%,#110f1b)}
+body:after{inset:-15%;background:radial-gradient(ellipse 42% 33% at 20% 27%,transparent 59%,#65ffe327 70%,#7affef70 71%,#1bd6ca2a 74%,transparent 82%),radial-gradient(ellipse 36% 45% at 87% 68%,transparent 53%,#fa82b025 63%,#ffc4df59 64%,transparent 70%);opacity:.68;transform:rotate(-25deg);filter:blur(4px)}
+.dust{background-image:radial-gradient(#78eddd88 1px,transparent 1.6px),radial-gradient(#fff6 1px,transparent 1.4px);background-size:133px 163px,239px 217px}
+.logo{display:inline-flex;align-items:center;text-decoration:none;flex:none;user-select:none;gap:2px;line-height:1}
+.logo img{width:156px;height:auto;filter:drop-shadow(0 3px 9px #4deeda30)}
+.logo sub{font:bold italic 12px/1 var(--font);color:#92f5df;letter-spacing:-.03em;transform:translateY(12px);text-shadow:0 0 10px #43dbc677}
+.hero,.ribbon{position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 85% 40%,#0c101b 0%,transparent 53%),linear-gradient(135deg,#193c46 0%,#101924 54%,#222038 100%);border:1px solid #b2fff737;box-shadow:inset 1px 1px 1px #deffff24,0 18px 42px #0002;border-radius:26px}
+.hero:before,.ribbon:before{content:"";position:absolute;inset:0;background:url(wave.svg) center/100% 100% no-repeat,radial-gradient(ellipse at 74% 40%,#48e3cb22,transparent 58%);z-index:-2;pointer-events:none}
+.raccoon{position:absolute;background:url(mascot.jpg) 0 0/200% 200% no-repeat;aspect-ratio:1;mask-image:radial-gradient(ellipse 52% 56%,#000 55%,transparent 95%);right:0;top:50%;translate:0 -50%;width:52%;pointer-events:none;z-index:-1}
+.raccoon.point{background-position:100% 0}
+.raccoon.good{background-position:0 100%}
+.raccoon.alerted{background-position:100% 100%}
+.dock,.nav{box-shadow:inset 1px 1px 3px #ffffff18,0 12px 23px #060e1626;backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);background:linear-gradient(115deg,#c7f7ff18,#152637c4 46%,#d1a6ff15);border:1px solid #d9fffa30;border-top-color:#eaffff63;border-radius:23px}
+@media(prefers-reduced-motion:no-preference){
+ .dust{animation:sparkle 15s ease infinite alternate}
+ body:after{animation:drift 18s ease-in-out infinite alternate}
+ .raccoon{animation:breathe 4s infinite alternate ease-in-out}
+ @keyframes drift{to{transform:translate(3%,4%) rotate(-14deg)}}
+ @keyframes sparkle{to{transform:translateY(-45px);opacity:.45}}
+ @keyframes breathe{to{transform:translateY(-4px) rotate(1deg)}}
+}

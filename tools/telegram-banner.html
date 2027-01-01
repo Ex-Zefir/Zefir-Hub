@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8">
+<title>Zefir.ink · Telegram</title>
+<link rel="stylesheet" href="../internal/hub/web/brand.css">
+<style>
+*{box-sizing:border-box;animation:none!important}
+body{width:1080px;height:304px;overflow:hidden}
+.hero{border:none;border-radius:0;padding:0 60px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;height:100%;gap:12px}
+.hero:before{background-position:0 100%;background-size:100% 76%,100% 100%}
+.hero:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 97% 98%,#e674aa35,transparent 42%),radial-gradient(ellipse at 4% 2%,#38ebc02b,transparent 50%);z-index:-1}
+.dust{z-index:-2}
+.logo img{width:262px}.logo sub{font-size:21px;transform:translateY(20px)}
+h1{font-size:69px;line-height:1.13;letter-spacing:-.055em;margin:0;text-shadow:0 4px 18px #08121d}
+span{color:var(--mint)}
+.raccoon{width:376px;right:26px;top:61%;z-index:0}
+#reboot,.home{display:none}
+#reboot:target,.hero.home{display:flex}#reboot:target ~ .home{display:none}
+</style></head>
+<body>
+<section class="hero" id="reboot">
+ <div class="dust"></div><div class="logo"><img src="../internal/hub/web/logo.webp" alt="Zefir.ink"><sub>HUB</sub></div>
+ <h1>Перезагрузка <span>VPS</span></h1>
+ <div class="raccoon point"></div>
+</section>
+<section class="hero home">
+ <div class="dust"></div><div class="logo"><img src="../internal/hub/web/logo.webp" alt="Zefir.ink"><sub>HUB</sub></div>
+ <h1>Обзор <span>сети</span></h1>
+ <div class="raccoon"></div>
+</section>
+</body></html>

@@ -55,6 +55,12 @@ func response(result string) *http.Response {
 }
 
 type output struct {
+	Rich struct {
+		Blocks []struct {
+			Type, Text string
+			Photo      struct{ Type, Media string }
+		}
+	} `json:"rich_message"`
 	Chat      int64  `json:"chat_id"`
 	Message   int64  `json:"message_id"`
 	Text      string `json:"text"`
@@ -103,6 +109,8 @@ func setup(t *testing.T) *fixture {
 			return json.RawMessage(`{"status":"Проверяем подпись"}`), nil
 		case "reboot":
 			return json.RawMessage(`{"ticket":"secret-ticket","expires":123456}`), nil
+		case "batch":
+			return json.RawMessage(`{"ticket":"secret-ticket-batch","plan":{"Name":"Запад","Steps":[{"Name":"Осло"},{"Name":"Дублин","Panel":true}],"Width":1,"Continue":false}}`), nil
 		case "login":
 			return json.RawMessage(`{"url":"https://hub.example/#login=private-code"}`), nil
 		case "newNode":
@@ -124,10 +132,16 @@ func setup(t *testing.T) *fixture {
 			return response("true"), nil
 		case "answerCallbackQuery":
 			return response("true"), nil
-		case "sendMessage", "editMessageText":
+		case "sendMessage", "sendRichMessage", "editMessageText":
 			var p output
 			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 				t.Fatal(err)
+			}
+			if blocks := p.Rich.Blocks; len(blocks) > 0 {
+				if len(blocks) != 2 || blocks[0].Type != "photo" || blocks[0].Photo.Type != "photo" || blocks[1].Type != "paragraph" || p.Text != "" || !strings.HasPrefix(blocks[0].Photo.Media, "https://hub.example/tg-") {
+					t.Fatal("invalid branded menu")
+				}
+				p.Text = blocks[1].Text
 			}
 			if p.Message == 0 {
 				f.counter++
@@ -304,6 +318,7 @@ func TestGroupGuardAndReplay(t *testing.T) {
 		t.Fatal("revealed information to unauthorized sender")
 	}
 	f.command(102, -1001, "/reboot@MyTestBot")
+	f.choose(102, "Отдельные серверы")
 	f.choose(102, "Север")
 	p := f.last()
 	if !strings.Contains(p.Text, "60 секунд") || !strings.Contains(p.Text, "102") || strings.Contains(p.Text, "private.example") {
