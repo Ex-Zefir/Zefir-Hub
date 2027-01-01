@@ -110,5 +110,8 @@ jobs:
           fi
           assets=(install.sh SHA256SUMS zefir-{hub,agent}-linux-{amd64,arm64}{,.sig})
           for file in "${assets[@]}"; do test -s "$file"; done
+          notes=(--generate-notes)
+          file="$GITHUB_WORKSPACE/deploy/notes/$VERSION.md"
+          if [[ -s "$file" ]]; then notes=(--notes-file "$file"); fi
           gh release create "$VERSION" --repo "$RELEASE_REPO" --target "$GITHUB_SHA" \
-            --title "Zefir Hub $VERSION" --generate-notes "${assets[@]}"
+            --title "Zefir Hub $VERSION" "${notes[@]}" "${assets[@]}"
