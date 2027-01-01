@@ -12,14 +12,14 @@
       "signature": "lBewJAeVJNq9rbzpev3lkEHvyCMnll/WvTm0EsJnCyO+rGrhCUmZ887KT04jeOk6UIG7CxbJnRU7D1+qVHfHAA=="
     },
     "zefir-hub-linux-amd64": {
-      "sha256": "a1b593d84dd6979d9151e95c6e3cf580f7728ca4dc0e00cdd2c538209cbf07fa",
-      "signature": "HZ8lNempbE16231Xa2KpicO+OU0UQUcMNz+xCD4TNphqubisRUQbLuR9Dd1m1s8umMcyvl+nR5O8ONalwfJPDA=="
+      "sha256": "64c04f06a0a756681d9a21daf44553850a0131bb92bd6a9d12174033aa09149d",
+      "signature": "rtOo4w0saxR3f49f7OMWJrtBAluV5DVZKUCU/IgScHvM+9Gq+7gXpPLxTMinNGaNGYj0ACDRrAlHgdkVE/tuDA=="
     },
     "zefir-hub-linux-arm64": {
-      "sha256": "3e2ae374c3dc40640b6978c517ba4427bf252bfa8fc31456baeddb2321de30f6",
-      "signature": "KXnSHmk4JwDGuOrqW/TPQF6O3UQgEIVnvg5nl42TspJB25y77TqrqhufIIeqCxJ+M0Xh19419xswfeOl0nASCw=="
+      "sha256": "73d0d80fa6ec6a319ac073de0595eead372842e0bf0265f8535f2bf79c9f8783",
+      "signature": "V0MTKVA2U2oTcRIImJ2nrBgo940DXZh19LE2JiT1fUOET5LxzndPyAcJFOSr79NPW8iVVqfwxEBagBrrkDdHAw=="
     }
   },
-  "installerSHA256": "0dc06565547a5d15dd097014b7e288f189aeac2a66f40636cc7a311fa11f3dd8",
-  "signature": "o1f2KQ4ol0PKG3SnPdT1cNYpzHD4qAI7seSnpM/fJEYHozz1l9pco+YHHgFnrQzwTtW+cdxHEphGvFIeHFHSDw=="
+  "installerSHA256": "bd70797fc83562c33050c895e51653d117cb2372087babd6801abf7a2a497e69",
+  "signature": "Lk5HxEbKo4FJ6Zx2lAyOZH8JxBdKme+uAztjacxbts2nOkh2Irbe/ngqtrrRK+ybM6eiKJGkh2lrNNrbt5mBDw=="
 }
