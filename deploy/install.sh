@@ -9,6 +9,7 @@ umask 077
 export -n ZEFIR_BOT_TOKEN ZEFIR_GLOBALPING_TOKEN
 
 default_base='@BASE_URL@'
+bundle_version='dev'
 hub_amd64='@HUB_AMD64@'
 hub_arm64='@HUB_ARM64@'
 agent_amd64='@AGENT_AMD64@'
@@ -179,6 +180,8 @@ useradd --system --user-group --home-dir /var/lib/zefir-hub --no-create-home --s
 install -d -o zefir-hub -g zefir-hub -m 0700 /var/lib/zefir-hub
 install -d -o root -g root -m 0700 /etc/zefir-hub
 install -d -o root -g root -m 0755 /opt/zefir-hub
+printf '%s\n' "$bundle_version" > /opt/zefir-hub/agent-version
+chmod 0644 /opt/zefir-hub/agent-version
 install -o root -g root -m 0600 "$work/hub.env" /etc/zefir-hub/hub.env
 install -D -o root -g root -m 0755 "$work/zefir-hub-linux-$host" /usr/local/bin/zefir-hub
 for arch in amd64 arm64; do

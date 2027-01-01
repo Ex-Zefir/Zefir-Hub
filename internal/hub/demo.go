@@ -44,6 +44,13 @@ func (h *Hub) seed() {
 			r := agent.Report{ID: id, BootID: "demo", CPU: float64(i*9+21) + 10*math.Cos(k/4) + 6*math.Sin(k), Load1: 0.6, MemTotal: 4 << 30, MemAvail: uint64(2600-i*300) << 20, Arch: "amd64", Uptime: 1254301, Version: h.Version, RXRate: 1.75e6 + 4e5*math.Sin(k), TXRate: 6.32e6, Connections: 134, AllowReboot: true, Disks: []agent.Disk{{Mount: "/", Total: 60 << 30, Free: 39 << 30}}, Services: []agent.Service{{Name: "nginx.service", State: "running", Kind: "systemd", Memory: 125 << 20, CPU: 0.5}}}
 			h.record(n, r, t-int64(j*60+i*2))
 		}
+		n.Report.CanUpdate = i != 0
+		if i == 0 {
+			n.Report.Version = "v0.1.0"
+		}
+		if i == 1 {
+			n.Report.Version = "v0.1.9"
+		}
 	}
 	h.audit("Открыт демонстрационный стенд")
 }

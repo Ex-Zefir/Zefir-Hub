@@ -149,7 +149,7 @@ func (c Config) stage(ctx context.Context, v string) error {
 	return atomicFile(c.file(v), data, 0700)
 }
 func (h *Hub) versions(ctx context.Context, a, v string) (json.RawMessage, error) {
-	if h.updating {
+	if h.updating || h.switching {
 		return nil, errors.New("операция с версиями уже выполняется")
 	}
 	if a != "rollback" && !repoOK.MatchString(h.Repo) {
@@ -183,6 +183,11 @@ func (h *Hub) versions(ctx context.Context, a, v string) (json.RawMessage, error
 		h.persist()
 		return bytesOf(r), nil
 	}
+	for _, n := range h.d.Machines {
+		if busyAgent(n) {
+			return nil, errors.New("дождитесь завершения обновлений агентов")
+		}
+	}
 	x, err := h.tracker()
 	if err != nil || x.Current != h.Version || x.Pending != "" || os.Getenv("ZEFIR_READY") == "" {
 		return nil, errors.New("для переключения требуется служба zefir-hub supervise")
@@ -213,6 +218,7 @@ func (h *Hub) versions(ctx context.Context, a, v string) (json.RawMessage, error
 		return nil, err
 	}
 	r.Status = "Переключение на " + v
+	h.switching = true
 	h.audit(r.Status)
 	h.persist()
 	time.AfterFunc(2*time.Second, func() { close(h.exit) })

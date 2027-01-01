@@ -41,6 +41,7 @@ func (h *Hub) start(ctx context.Context) {
 	if h.Demo {
 		return
 	}
+	go h.prepareAgentInstallers(ctx)
 	go func() {
 		for {
 			select {
@@ -257,6 +258,7 @@ func (h *Hub) routes() http.Handler {
 		})
 	}
 	mux.HandleFunc("GET /agent.sh", h.script)
+	mux.HandleFunc("GET /api/agent/update/{id}", h.downloadAgent)
 	mux.HandleFunc("GET /downloads/{arch}", func(w http.ResponseWriter, r *http.Request) {
 		arch := r.PathValue("arch")
 		if arch != "amd64" && arch != "arm64" {

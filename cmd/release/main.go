@@ -1,5 +1,5 @@
 // Command release builds the four Linux binaries, pinned installer, integrity
-// manifest, and (if a signing key was supplied) raw hub update signatures.
+// manifest, and detached signatures for both the hub and the agent.
 // Run from the repository root. It never uploads or installs a release.
 package main
 
@@ -36,10 +36,12 @@ var (
 func main() {
 	log.SetFlags(0)
 	dir := flag.String("out", "dist", "каталог артефактов")
-	version := flag.String("version", "", "версия релиза, например v0.1.0")
+	version := flag.String("version", "", "версия релиза, например v0.2.0")
 	base := flag.String("base", "", "публичный HTTPS-каталог с файлами релиза")
 	repo := flag.String("repo", "", "GitHub OWNER/REPO для загрузки файлов тега и проверки обновлений")
 	key := flag.String("key", "", "путь к закрытому ключу Ed25519 в формате PKCS#8 PEM")
+	proof := flag.String("proof", "", "проверить сборку по подписанному JSON без закрытого ключа")
+	proofOut := flag.String("proof-out", "", "сохранить публичные подписи в JSON (требуются -key и -repo)")
 	newKey := flag.String("keygen", "", "только создать ключ в новом файле вне каталога релизов")
 	flag.Parse()
 	if flag.NArg() != 0 {
@@ -54,7 +56,7 @@ func main() {
 		}
 		return
 	}
-	if err := release(*dir, *version, *base, *repo, *key); err != nil {
+	if err := release(*dir, *version, *base, *repo, *key, *proof, *proofOut); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -184,9 +186,9 @@ func source(tag, base, repo string) (string, error) {
 	return strings.TrimRight(base, "/"), nil
 }
 
-// Keep the template's --from and --repo parsing intact. These defaults are
-// applied only when the installer writes hub.env, after file verification.
-func installerDefaults(script, repo string, key ed25519.PrivateKey) (string, error) {
+// A signed installer pins the update repository and trusted key. --from may
+// still point to a local mirror containing the exact signed release files.
+func installerDefaults(script, repo string, pub ed25519.PublicKey) (string, error) {
 	const anchor = `ZEFIR_REPO=${ZEFIR_REPO:-$repo}`
 	if strings.Count(script, "\n"+anchor+"\n") != 1 {
 		return "", errors.New("в deploy/install.sh изменилось место настройки ZEFIR_REPO")
@@ -195,20 +197,31 @@ func installerDefaults(script, repo string, key ed25519.PrivateKey) (string, err
 	if repo != "" {
 		settings = `ZEFIR_REPO=${ZEFIR_REPO:-${repo:-` + repo + `}}`
 	}
-	if key != nil {
-		pub := base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
-		settings += "\n" + `ZEFIR_PUBLIC_KEY=${ZEFIR_PUBLIC_KEY:-` + pub + `}`
+	if pub != nil {
+		if repo != "" {
+			settings = "ZEFIR_REPO='" + repo + "'"
+		}
+		settings += "\nZEFIR_PUBLIC_KEY='" + base64.StdEncoding.EncodeToString(pub) + "'"
 	}
 	return strings.Replace(script, "\n"+anchor+"\n", "\n"+settings+"\n", 1), nil
 }
 
-func release(dir, tag, base, repo, keyPath string) error {
+func release(dir, tag, base, repo, keyPath, proofPath, proofOut string) error {
 	base, err := source(tag, base, repo)
 	if err != nil {
 		return err
 	}
 	if dir == "" {
 		return errors.New("укажите каталог релиза")
+	}
+	if proofPath != "" && (keyPath != "" || proofOut != "") {
+		return errors.New("для -proof не задавайте -key и -proof-out")
+	}
+	if (proofPath != "" || proofOut != "") && repo == "" {
+		return errors.New("для публичных подписей требуется -repo OWNER/REPO")
+	}
+	if proofOut != "" && (keyPath == "" || filepath.Ext(proofOut) != ".json") {
+		return errors.New("для -proof-out нужен путь к JSON и ключ -key")
 	}
 	out, err := filepath.Abs(dir)
 	if err != nil {
@@ -219,7 +232,7 @@ func release(dir, tag, base, repo, keyPath string) error {
 		return fmt.Errorf("запустите из корня проекта: %w", err)
 	}
 	script := strings.TrimPrefix(strings.ReplaceAll(string(tpl), "\r\n", "\n"), "\ufeff")
-	keys := map[string]string{"@BASE_URL@": base}
+	keys := map[string]string{"@BASE_URL@": base, "bundle_version='dev'": "bundle_version='" + tag + "'"}
 	if err = os.MkdirAll(out, 0755); err != nil {
 		return err
 	}
@@ -236,7 +249,16 @@ func release(dir, tag, base, repo, keyPath string) error {
 	if err != nil {
 		return err
 	}
-	script, err = installerDefaults(script, repo, sk)
+	proof := releaseProof{Version: tag, Repo: repo, Binaries: make(map[string]binaryProof)}
+	if proofPath != "" {
+		proof, err = loadProof(proofPath, tag, repo)
+		if err != nil {
+			return err
+		}
+	} else if sk != nil {
+		proof.PublicKey = sk.Public().(ed25519.PublicKey)
+	}
+	script, err = installerDefaults(script, repo, proof.PublicKey)
 	if err != nil {
 		return err
 	}
@@ -260,12 +282,15 @@ func release(dir, tag, base, repo, keyPath string) error {
 		for _, kind := range []string{"hub", "agent"} {
 			name := "zefir-" + kind + "-linux-" + arch
 			log.Print("Сборка ", name)
-			if kind == "hub" && sk == nil {
+			if proof.PublicKey == nil {
 				if _, e := os.Lstat(filepath.Join(out, name+".sig")); !errors.Is(e, os.ErrNotExist) {
-					return errors.New("каталог содержит подписи, задайте -key или отдельный -out")
+					return errors.New("каталог содержит подписи, задайте -key, -proof или отдельный -out")
 				}
 			}
 			flags := "-s -w -X main.version=" + tag + " -X zefir/internal/agent.Version=" + tag
+			if proof.PublicKey != nil {
+				flags += " -X zefir/internal/agent.PublicKey=" + base64.StdEncoding.EncodeToString(proof.PublicKey)
+			}
 			cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", flags, "-o", filepath.Join(stage, name), "./cmd/zefir-"+kind)
 			cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOAMD64=v1", "GOARM64=v8.0")
 			cmd.Stdout = os.Stdout
@@ -277,10 +302,11 @@ func release(dir, tag, base, repo, keyPath string) error {
 				return err
 			}
 			keys["@"+strings.ToUpper(kind+"_"+arch)+"@"] = sums[name]
-			if kind == "hub" && sk != nil {
-				// This is the exact byte string verified by hub.Config.stage.
-				proof := []byte(name + "\n" + tag + "\n" + sums[name])
-				sig := ed25519.Sign(sk, proof)
+			if proof.PublicKey != nil {
+				sig, err := proof.binary(name, sums[name], sk)
+				if err != nil {
+					return err
+				}
 				if err = os.WriteFile(filepath.Join(stage, name+".sig"), sig, 0644); err != nil {
 					return err
 				}
@@ -305,6 +331,15 @@ func release(dir, tag, base, repo, keyPath string) error {
 	if err = add("install.sh"); err != nil {
 		return err
 	}
+	if proofPath != "" && proof.InstallerSHA256 != sums["install.sh"] {
+		return errors.New("контрольная сумма install.sh отличается от подписанной сборки")
+	}
+	if proofOut != "" {
+		proof.InstallerSHA256 = sums["install.sh"]
+		if err = proof.save(proofOut, keyPath, sk); err != nil {
+			return err
+		}
+	}
 	sorted := append([]string(nil), files...)
 	sort.Strings(sorted)
 	var manifest strings.Builder
@@ -320,8 +355,8 @@ func release(dir, tag, base, repo, keyPath string) error {
 		}
 	}
 	log.Printf("Релиз %s готов в %s", tag, out)
-	if sk == nil {
-		log.Print("Релиз без подписи. Для обновлений панели через GitHub Releases используйте -key.")
+	if proof.PublicKey == nil {
+		log.Print("Релиз без подписи. Для обновлений панели и агентов используйте -key или -proof.")
 	}
 	return nil
 }

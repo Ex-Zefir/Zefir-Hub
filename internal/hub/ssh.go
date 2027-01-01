@@ -25,14 +25,13 @@ type sshInput struct {
 func (h *Hub) installCommand(code string) string {
 	return "curl -fsSL --proto '=https' '" + h.URL + "/agent.sh' -o /root/zefir-agent-install.sh && bash /root/zefir-agent-install.sh"
 }
-func (h *Hub) binary(arch string) string { return filepath.Join(h.Assets, "zefir-agent-linux-"+arch) }
-func (h *Hub) ssh(ctx context.Context, r sshInput, install bool) (json.RawMessage, error) {
-	select {
-	case h.sshLimit <- struct{}{}:
-		defer func() { <-h.sshLimit }()
-	default:
-		return nil, errors.New("уже идут две установки")
+func (h *Hub) binary(arch string) string {
+	if path, ok := h.agentPaths.Load(arch); ok {
+		return path.(string)
 	}
+	return filepath.Join(h.Assets, "zefir-agent-linux-"+arch)
+}
+func normalizeSSH(r *sshInput) error {
 	if r.Username == "" {
 		r.Username = "root"
 	}
@@ -40,7 +39,19 @@ func (h *Hub) ssh(ctx context.Context, r sshInput, install bool) (json.RawMessag
 		r.Port = 22
 	}
 	if r.Host == "" || len(r.Host) > 253 || r.Port < 1 || r.Port > 65535 || !regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`).MatchString(r.Username) {
-		return nil, bad
+		return bad
+	}
+	return nil
+}
+func (h *Hub) ssh(ctx context.Context, r sshInput, install bool) (json.RawMessage, error) {
+	select {
+	case h.sshLimit <- struct{}{}:
+		defer func() { <-h.sshLimit }()
+	default:
+		return nil, errors.New("уже идут две установки")
+	}
+	if err := normalizeSSH(&r); err != nil {
+		return nil, err
 	}
 	if !install {
 		h.mu.Unlock()
@@ -156,11 +167,11 @@ func (h *Hub) deploy(ctx context.Context, r sshInput, code string) error {
 	}
 	return h.deployClient(ctx, r, code, c)
 }
-func (h *Hub) deployClient(ctx context.Context, r sshInput, code string, c *ssh.Client) error {
-	defer c.Close()
-	cancel := context.AfterFunc(ctx, func() { c.Close() })
-	defer cancel()
-	run := func(command string, in io.Reader) (string, error) {
+
+type sshRun func(command string, in io.Reader) (string, error)
+
+func sshRunner(c *ssh.Client) sshRun {
+	return func(command string, in io.Reader) (string, error) {
 		s, e := c.NewSession()
 		if e != nil {
 			return "", e
@@ -172,6 +183,12 @@ func (h *Hub) deployClient(ctx context.Context, r sshInput, code string, c *ssh.
 		e = s.Run(command)
 		return strings.TrimSpace(buf.b.String()), e
 	}
+}
+func (h *Hub) deployClient(ctx context.Context, r sshInput, code string, c *ssh.Client) error {
+	defer c.Close()
+	cancel := context.AfterFunc(ctx, func() { c.Close() })
+	defer cancel()
+	run := sshRunner(c)
 	root := ""
 	if r.Username != "root" {
 		root = "sudo -n "

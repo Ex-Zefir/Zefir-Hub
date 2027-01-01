@@ -372,8 +372,15 @@ func (s *screen) server(action, arg string) {
 	default:
 		r := n.Report
 		body := fmt.Sprintf("%s · ID %s\nПоследний отчёт · %s", n.Name, n.ID, date(n.Last))
+		k := keyboard{{s.btn("Графики", "metrics", id), s.btn("Обновить", "node", id)}, {s.btn("Настроить", "editnode", id), s.btn("Отключить", "deletenode", id)}}
 		if n.Last != 0 {
-			body += fmt.Sprintf("\nАгент %s · %s · работает %d д %d ч\n\nCPU %s · нагрузка %.2f / %.2f / %.2f\nОЗУ доступно %s из %s\nSwap свободно %s из %s", r.Version, r.Arch, r.Uptime/86400, (r.Uptime/3600)%24, pct(r.CPU), r.Load1, r.Load5, r.Load15, size(float64(r.MemAvail)), size(float64(r.MemTotal)), size(float64(r.SwapFree)), size(float64(r.SwapTotal)))
+			body += fmt.Sprintf("\nАгент %s · %s · работает %d д %d ч", r.Version, r.Arch, r.Uptime/86400, (r.Uptime/3600)%24)
+			status, controls := s.agentStatus(n)
+			body += status
+			if len(controls) > 0 {
+				k = append(k, controls)
+			}
+			body += fmt.Sprintf("\n\nCPU %s · нагрузка %.2f / %.2f / %.2f\nОЗУ доступно %s из %s\nSwap свободно %s из %s", pct(r.CPU), r.Load1, r.Load5, r.Load15, size(float64(r.MemAvail)), size(float64(r.MemTotal)), size(float64(r.SwapFree)), size(float64(r.SwapTotal)))
 			body += fmt.Sprintf("\n\nСеть · ↓ %s/с   ↑ %s/с\nСоединений %d · до панели %s\nПовторные передачи TCP · %s\nЗа месяц %s", size(r.RXRate), size(r.TXRate), r.Connections, val(r.LatencyMS, " мс"), val(r.LossPct, "%"), size(float64(n.Used)))
 			if n.LimitGB > 0 {
 				body += " · остаток " + size(max(0, n.LimitGB*(1<<30)-float64(n.Used)))
@@ -386,12 +393,72 @@ func (s *screen) server(action, arg string) {
 			}
 			body += "\n\nПерезагрузка через агент · " + yes(r.AllowReboot)
 		}
-		k := keyboard{{s.btn("Графики", "metrics", id), s.btn("Обновить", "node", id)}, {s.btn("Настроить", "editnode", id), s.btn("Отключить", "deletenode", id)}}
-		if r.AllowReboot {
+		if r.AllowReboot && !n.Agent.Busy {
 			k = append(k, row{s.btn("Перезагрузить VPS", "reboot", id)})
 		}
 		s.show(body, append(k, row{s.btn("‹ Серверы", "vps", "0"), s.btn("Меню", "menu", "")}))
 	}
+}
+
+func (s *screen) agentStatus(n *node) (string, row) {
+	a := n.Agent
+	text := ""
+	if a.Busy {
+		text = "\nОбновление агента до " + a.Target
+	} else if a.Available {
+		text = "\nДоступна версия " + a.Target
+	}
+	if a.Message != "" {
+		if a.Phase == "failed" {
+			text += "\nОшибка обновления"
+		}
+		text += "\n" + clampText(a.Message, 240)
+	}
+	if a.Blocked != "" {
+		return text + "\nОбновление недоступно · " + a.Blocked, nil
+	}
+	if !a.Available || a.Busy || a.Target == "" || !s.owner() || s.chat != s.actor {
+		return text, nil
+	}
+	if n.Report.Version == "v0.1.0" || a.Method == "ssh" {
+		return text + "\nДля первого обновления нужен SSH. Введите пароль или ключ только в Mini App.", row{s.mini("Обновить через SSH в Mini App", "#nodes")}
+	}
+	if a.Method == "https" {
+		return text, row{s.btn("Обновить агента до "+a.Target, "askAgent", n.ID+"\n"+n.Report.Version+"\n"+a.Target)}
+	}
+	return text, nil
+}
+
+func (s *screen) upgradeAgent(action, arg string) {
+	if !s.owner() || s.chat != s.actor || s.chat <= 0 {
+		return
+	}
+	id, versions, ok := strings.Cut(arg, "\n")
+	from, target, paired := strings.Cut(versions, "\n")
+	n := s.lookupNode(id)
+	if !ok || !paired || n == nil || n.ID != id {
+		s.failure(errors.New("откройте карточку VPS заново"))
+		return
+	}
+	a := n.Agent
+	back := row{s.btn("Открыть карточку VPS", "node", id)}
+	if n.Last == 0 || !a.Available || a.Busy || a.Blocked != "" || a.Method != "https" ||
+		from == "v0.1.0" || from == "" || from != n.Report.Version || target == "" || target != a.Target {
+		s.show("Состояние агента изменилось. Проверьте версию в карточке VPS.", keyboard{back})
+		return
+	}
+	if action == "askAgent" {
+		s.show("Обновить агента на «"+n.Name+"»?\n\n"+from+" → "+target+"\n\nПанель проверит подпись сборки. Во время перезапуска агента сбор метрик ненадолго прервётся. VPS продолжит работать.", keyboard{
+			{s.btn("Установить "+target, "confirmAgent", arg), s.btn("Отмена", "node", id)},
+		})
+		return
+	}
+	var result struct{ Status string }
+	if err := s.call("updateAgent", payload{"id": id, "version": target}, &result); err != nil {
+		s.show("Не удалось обновить агента. "+clampText(err.Error(), 240), keyboard{back})
+		return
+	}
+	s.show("Агент на «"+n.Name+"» → "+target+"\n"+result.Status, keyboard{back, s.nav()})
 }
 
 func (s *screen) prepareReboot(n *node) {

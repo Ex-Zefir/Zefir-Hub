@@ -33,7 +33,7 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		return nil, denied
 	}
 	owner := u == h.Owner
-	if !owner && slices.Contains([]string{"admin", "update", "rollback", "install", "fingerprint"}, action) {
+	if !owner && slices.Contains([]string{"admin", "update", "rollback", "install", "fingerprint", "updateAgent"}, action) {
 		return nil, denied
 	}
 	if h.Demo && slices.Contains([]string{"check", "update", "rollback", "versions", "install", "fingerprint", "test"}, action) {
@@ -271,6 +271,9 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		if m == nil {
 			return nil, missing
 		}
+		if busyAgent(m) {
+			return nil, errors.New("идёт обновление агента")
+		}
 		if m.Job != nil {
 			return nil, errors.New("идёт перезагрузка")
 		}
@@ -280,6 +283,8 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 		h.audit(fmt.Sprintf("Отключён VPS %s · %d", m.Name, u))
 	case "reboot", "confirm", "cancel":
 		return h.reboot(action, u, chat, msg, m, p.Ticket)
+	case "updateAgent":
+		return h.startUpgrade(m, p.Version, chat, data)
 	case "fingerprint", "install":
 		if chat != 0 {
 			return nil, denied

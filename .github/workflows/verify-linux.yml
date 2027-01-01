@@ -1,5 +1,4 @@
-name: Test the published installer on Ubuntu
-
+name: Test signed agent updates on Ubuntu
 on:
   workflow_dispatch:
   push:
@@ -7,6 +6,7 @@ on:
     paths:
       - '.github/workflows/verify-linux.yml'
       - 'tools/systemd_smoke.py'
+      - 'deploy/signatures/v0.2.0.json'
 
 permissions:
   contents: read
@@ -14,27 +14,68 @@ permissions:
 jobs:
   systemd:
     if: github.repository == 'Ex-Zefir/Zefir-Hub'
-    timeout-minutes: 8
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            arch: amd64
-          - os: ubuntu-24.04-arm
-            arch: arm64
+        mode: [legacy, https]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
+    env:
+      SMOKE_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Fetch and verify the v0.1.0 installer
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Reproduce the signed release on the runner
         run: |
           set -euo pipefail
+          echo "TARGET_ARCH=$(go env GOARCH)" >> "$GITHUB_ENV"
+          go test ./...
+          go run ./cmd/release -out dist -version v0.2.0 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.2.0.json
+          (cd dist && sha256sum -c SHA256SUMS)
+          bash dist/install.sh --from "file://$PWD/dist" --check
+      - name: Prepare the old agent and a temporary local SSH server
+        if: matrix.mode == 'legacy'
+        env:
+          VM: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$VM" = github-hosted
+          case "$TARGET_ARCH" in
+            amd64) sha=479d2c86a45f3f0dc2cce70615ebaefda3c9475f6b728eb3f4b3e69911674bdb ;;
+            arm64) sha=9463fa5e8924b8bfe06657fc46000afd58ae46881fac51d21339f93675d76263 ;;
+            *) exit 1 ;;
+          esac
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-            https://github.com/Ex-Zefir/Zefir-Hub/releases/download/v0.1.0/install.sh -o install.sh
-          echo 'fc8730a9abfb05e18ca735d4050f73adffd9b22e92f74064650c6f8c515960f7  install.sh' | sha256sum -c -
-          bash install.sh --check
+            "https://github.com/Ex-Zefir/Zefir-Hub/releases/download/v0.1.0/zefir-agent-linux-$TARGET_ARCH" -o old-agent
+          echo "$sha  old-agent" | sha256sum -c -
+          # A dedicated TEST-NET address on lo. Only this machine can use the ephemeral key.
+          host=192.0.2.19
+          sudo ip addr add "$host/32" dev lo
+          ssh-keygen -q -t ed25519 -N '' -f fixture-ssh
+          ssh-keygen -q -t ed25519 -N '' -f fixture-host
+          sudo install -d -m 0755 /run/sshd
+          sudo install -m 0600 fixture-host /run/zefir-test-host
+          printf 'from="%s",restrict %s\n' "$host" "$(cat fixture-ssh.pub)" | sudo tee /run/zefir-test-authorized >/dev/null
+          sudo chmod 0644 /run/zefir-test-authorized
+          sudo /usr/sbin/sshd -f /dev/null -p 2222 -h /run/zefir-test-host \
+            -o ListenAddress="$host" -o PasswordAuthentication=no -o UsePAM=yes \
+            -o KbdInteractiveAuthentication=no -o AuthenticationMethods=publickey -o AllowUsers="$(id -un)" \
+            -o PidFile=/run/zefir-test-ssh.pid -o AuthorizedKeysFile=/run/zefir-test-authorized
+          echo "TEST_SSH_USER=$(id -un)" >> "$GITHUB_ENV"
+          echo "TEST_SSH_HOST=$host" >> "$GITHUB_ENV"
+          echo "TEST_SSH_FINGERPRINT=$(ssh-keygen -lf fixture-host.pub | awk '{print $2}')" >> "$GITHUB_ENV"
+      - name: Prepare a compatible older worker for the HTTPS test
+        if: matrix.mode == 'https'
+        run: |
+          set -euo pipefail
+          pub=$(jq -r '.publicKey' deploy/signatures/v0.2.0.json)
+          CGO_ENABLED=0 go build -trimpath -ldflags "-X zefir/internal/agent.Version=v0.1.9 -X zefir/internal/agent.PublicKey=$pub" -o old-agent ./cmd/zefir-agent
       - name: Install the release in this disposable VM with loopback-only services
         env:
           VM: ${{ runner.environment }}
@@ -47,15 +88,18 @@ jobs:
           for unit in zefir-hub zefir-agent; do
             dropin="/run/systemd/system/$unit.service.d"
             sudo install -d "$dropin"
-            printf '%s\n' '[Service]' 'IPAddressDeny=any' 'IPAddressAllow=localhost' \
+            printf '%s\n' '[Service]' 'IPAddressDeny=any' 'IPAddressAllow=localhost 192.0.2.19/32' \
+              'Environment=HTTPS_PROXY=http://127.0.0.1:19090' \
               'Environment=SSL_CERT_FILE=/run/zefir-test.pem' | sudo tee "$dropin/test.conf" >/dev/null
           done
-          sudo env ZEFIR_URL=https://127.0.0.1:18443 ZEFIR_OWNER=42 ZEFIR_BOT_TOKEN=42:ci_fixture bash -s < install.sh
+          sudo env ZEFIR_URL=https://127.0.0.1:18443 ZEFIR_OWNER=42 ZEFIR_BOT_TOKEN=42:ci_fixture bash -s -- --from "file://$PWD/dist" < dist/install.sh
           curl -fsS --retry 12 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/healthz
           test "$(sudo stat -c '%a' /etc/zefir-hub/hub.env)" = 600
-      - name: Register the separate agent over HTTPS and verify metrics and restart recovery
+          cache=/var/lib/zefir-hub/agents/v0.2.0
+          sudo install -d -o zefir-hub -g zefir-hub -m 0700 /var/lib/zefir-hub/agents "$cache"
+          sudo install -o zefir-hub -g zefir-hub -m 0600 dist/zefir-agent-linux-"$TARGET_ARCH"{,.sig} "$cache/"
+      - name: Enroll, upgrade, verify metrics and restart both services
         env:
-          TARGET_ARCH: ${{ matrix.arch }}
           SMOKE_MACHINE: ${{ runner.environment }}
         run: |
           set -euo pipefail
@@ -65,4 +109,4 @@ jobs:
           test "$(sudo stat -c '%a' /etc/zefir-agent/config.json)" = 640
       - name: Show test service failures
         if: failure()
-        run: sudo journalctl -u zefir-hub -u zefir-agent -n 40 --no-pager
+        run: sudo journalctl -u zefir-hub -u zefir-agent -u 'zefir-agent-upgrade-*' -n 40 --no-pager

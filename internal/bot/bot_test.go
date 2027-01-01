@@ -70,6 +70,7 @@ type recorded struct {
 }
 type fixture struct {
 	t       *testing.T
+	state   string
 	b       *Bot
 	actions []recorded
 	writes  []output
@@ -89,7 +90,7 @@ const testState = `{
 }`
 
 func setup(t *testing.T) *fixture {
-	f := &fixture{t: t, counter: 400}
+	f := &fixture{t: t, counter: 400, state: testState}
 	f.b = New("mock:token", "https://hub.example", func(_ context.Context, a, c, m int64, action string, data json.RawMessage) (json.RawMessage, error) {
 		f.actions = append(f.actions, recorded{a, c, m, action, string(data)})
 		if f.revoked || (a != 101 && a != 102) || (c < 0 && c != -1001) {
@@ -97,7 +98,9 @@ func setup(t *testing.T) *fixture {
 		}
 		switch action {
 		case "state":
-			return json.RawMessage(testState), nil
+			return json.RawMessage(f.state), nil
+		case "updateAgent":
+			return json.RawMessage(`{"status":"Проверяем подпись"}`), nil
 		case "reboot":
 			return json.RawMessage(`{"ticket":"secret-ticket","expires":123456}`), nil
 		case "login":
@@ -148,6 +151,76 @@ func setup(t *testing.T) *fixture {
 		return nil, errors.New("unexpected method")
 	})
 	return f
+}
+
+func TestAgentUpdate(t *testing.T) {
+	const update = `"agent":{"available":true,"method":"https","target":"v0.3.0"},"report":{"version":"v0.2.0",`
+	current := strings.Replace(testState, `"report":{`, update, 1)
+	f := setup(t)
+	f.state = current
+	f.command(101, 101, "/node Север")
+	if !strings.Contains(f.last().Text, "v0.2.0") || !strings.Contains(f.last().Text, "v0.3.0") {
+		t.Fatal("missing installed or target version")
+	}
+	f.choose(101, "Обновить агента")
+	confirm := f.button("Установить v0.3.0")
+	p := f.last()
+	f.click(102, 101, p.Message, confirm.Data)
+	f.click(101, -1001, p.Message, confirm.Data)
+	f.click(101, 101, p.Message+1, confirm.Data)
+	if len(f.find("updateAgent")) != 0 {
+		t.Fatal("agent update ran without private owner confirmation")
+	}
+	f.choose(101, "Отмена")
+	f.click(101, 101, p.Message, confirm.Data)
+	if len(f.find("updateAgent")) != 0 {
+		t.Fatal("cancelled confirmation accepted")
+	}
+	f.choose(101, "Обновить агента")
+	f.state = strings.Replace(current, "v0.3.0", "v0.4.0", 1)
+	f.choose(101, "Установить v0.3.0")
+	if len(f.find("updateAgent")) != 0 {
+		t.Fatal("changed target accepted")
+	}
+	f.choose(101, "Открыть карточку")
+	f.choose(101, "Обновить агента")
+	p = f.last()
+	confirm = f.button("Установить v0.4.0")
+	f.click(101, 101, p.Message, confirm.Data)
+	f.click(101, 101, p.Message, confirm.Data)
+	calls := f.find("updateAgent")
+	if len(calls) != 1 || calls[0].actor != 101 || calls[0].chat != 101 || calls[0].data != `{"id":"srv-X","version":"v0.4.0"}` ||
+		!strings.Contains(f.last().Text, "Проверяем подпись") {
+		t.Fatalf("unexpected update %v or response %s", calls, f.last().Text)
+	}
+}
+
+func TestAgentUpdateAccessAndSSH(t *testing.T) {
+	f := setup(t)
+	f.state = strings.Replace(testState, `"report":{`, `"agent":{"available":true,"method":"ssh","target":"v0.2.0"},"report":{"version":"v0.1.0",`, 1)
+	f.command(101, 101, "/node Север")
+	legacy := f.button("Обновить через SSH")
+	if legacy.WebApp["url"] != "https://hub.example/#nodes" || legacy.Data != "" {
+		t.Fatal("SSH should only be available in the private Mini App")
+	}
+	for _, mode := range []string{"ssh", "https"} {
+		f.state = strings.Replace(strings.Replace(f.state, `"method":"ssh"`, `"method":"`+mode+`"`, 1), "v0.1.0", "v0.1.1", 1)
+		f.command(102, 102, "/node Север")
+		for _, row := range f.last().Markup.Keyboard {
+			for _, b := range row {
+				if strings.Contains(b.Text, "Обновить агент") || b.WebApp != nil {
+					t.Fatal("agent update visible to admin")
+				}
+			}
+		}
+	}
+	f.command(101, -1001, "/updateAgent Север")
+	f.command(101, 101, "/confirmAgent Север")
+	f.state = strings.Replace(f.state, `"available":true`, `"busy":true,"message":"Сборка передана"`, 1)
+	f.command(101, 101, "/node Север")
+	if !strings.Contains(f.last().Text, "Сборка передана") || len(f.find("updateAgent")) != 0 {
+		t.Fatal("unexpected action or missing progress")
+	}
 }
 
 func msg(a, c int64, text string) *message {

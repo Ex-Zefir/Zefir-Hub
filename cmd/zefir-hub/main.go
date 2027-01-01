@@ -9,10 +9,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"zefir/internal/agent"
 	"zefir/internal/hub"
 )
 
-var version = "v0.1.0"
+var version = "v0.2.0"
 
 func env(k, d string) string {
 	if s := os.Getenv("ZEFIR_" + k); s != "" {
@@ -25,6 +26,9 @@ func main() {
 	defer cancel()
 	owner, _ := strconv.ParseInt(env("OWNER", "0"), 10, 64)
 	cfg := hub.Config{URL: strings.TrimRight(env("URL", ""), "/"), Listen: env("LISTEN", "127.0.0.1:8787"), Data: env("DATA", "/var/lib/zefir-hub"), Assets: env("ASSETS", "/opt/zefir-hub"), Owner: owner, Telegram: env("BOT_TOKEN", ""), BotName: env("BOT_NAME", ""), Globalping: env("GLOBALPING_TOKEN", ""), Repo: env("REPO", ""), PublicKey: env("PUBLIC_KEY", ""), Version: version}
+	if cfg.PublicKey == "" {
+		cfg.PublicKey = agent.PublicKey
+	}
 	cmd := "serve"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]

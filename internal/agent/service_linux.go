@@ -14,19 +14,6 @@ import (
 	"time"
 )
 
-func loadConfig(path string) (config, error) {
-	var cfg config
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return cfg, err
-	}
-	if json.Unmarshal(raw, &cfg) != nil || !safeString(cfg.Token) || !safeString(cfg.ID) {
-		return cfg, errors.New("неверный файл конфигурации агента")
-	}
-	cfg.Panel, err = panelURL(cfg.Panel)
-	return cfg, err
-}
-
 func serve(path string) error {
 	if os.Geteuid() == 0 {
 		return errors.New("для запуска используйте systemctl start zefir-agent, а не root")
@@ -35,13 +22,32 @@ func serve(path string) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer cancel()
+	if expected := os.Getenv("ZEFIR_WORKER_VERSION"); expected != "" {
+		if Version != expected || PublicKey != os.Getenv("ZEFIR_WORKER_KEY") {
+			return errors.New("несовместимая сборка агента")
+		}
+		syscall.CloseOnExec(3)
+		syscall.CloseOnExec(4)
+		events := os.NewFile(3, "supervisor")
+		defer events.Close()
+		return work(ctx, c, json.NewEncoder(events))
+	}
 	guard, err := lock(stateDir)
 	if err != nil {
 		return err
 	}
 	defer guard.Close()
-	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
-	defer cancel()
+	if len(updateKey()) == 0 || !validVersion(Version) {
+		return work(ctx, c, nil)
+	}
+	return supervise(ctx, c, path)
+}
+
+func work(ctx context.Context, c config, events *json.Encoder) error {
+	var err error
+	ready := false
 	api := newEndpoint(c.Panel, c.Token)
 	var r Report
 	var current Directive
@@ -59,8 +65,19 @@ func serve(path string) error {
 		var d Directive
 		if !started.Before(nextReport) || r.ID == "" {
 			r, err = collect(ctx, c, current, api.link, &prev)
+			r.CanUpdate = events != nil
+			if events != nil && !ready {
+				r.UpdateID = os.Getenv("ZEFIR_UPDATE_ID")
+				r.UpdateError = os.Getenv("ZEFIR_UPDATE_ERROR")
+			}
 			if err == nil {
 				err = api.post(ctx, ReportPath, r, &d)
+			}
+			if err == nil && events != nil && !ready {
+				if err = events.Encode(workerEvent{Ready: true}); err != nil {
+					return err
+				}
+				ready = true
 			}
 			nextReport = started.Add(interval(d.Interval))
 		} else {
@@ -83,6 +100,11 @@ func serve(path string) error {
 		current = d
 		if err := api.runJob(ctx, stateDir+"/last-reboot.json", r, d.Reboot, requestReboot); err != nil {
 			log.Println("Перезагрузка:", err)
+		}
+		if events != nil && ready && d.Reboot == nil && d.Update != nil && validUpdateID.MatchString(d.Update.ID) {
+			if err = events.Encode(workerEvent{Update: d.Update}); err != nil {
+				return err
+			}
 		}
 		next = nextReport
 		if next.After(started.Add(10 * time.Second)) {

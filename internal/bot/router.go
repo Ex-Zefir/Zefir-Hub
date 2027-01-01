@@ -38,7 +38,11 @@ type nodeSettings struct {
 }
 type node struct {
 	nodeSettings
-	Report  agent.Report
+	Report agent.Report
+	Agent  struct {
+		Target, Method, Blocked, Phase, Message string
+		Available, Busy                         bool
+	}
 	Used    uint64
 	Last    int64
 	History []struct {
@@ -146,7 +150,7 @@ func (s *screen) btn(label, action, arg string) button {
 	s.pending[key] = t
 	v := button{Text: clampText(label, 56), Data: key}
 	switch action {
-	case "confirm", "delete", "executeUpdate", "revoke":
+	case "confirm", "delete", "executeUpdate", "confirmAgent", "revoke":
 		v.Style = "danger"
 	case "save", "applySettings", "nodeSave":
 		v.Style = "success"
@@ -413,6 +417,8 @@ func (s *screen) route(action, arg string) {
 		s.nodes(page, action == "reboots")
 	case "node", "editnode", "deletenode", "removeNode", "metrics", "reboot":
 		s.server(action, arg)
+	case "askAgent", "confirmAgent":
+		s.upgradeAgent(action, arg)
 	case "close":
 		s.show("Выбор отменён.", nil)
 	case "confirm", "cancel":

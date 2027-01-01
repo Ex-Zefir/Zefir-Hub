@@ -47,25 +47,29 @@ func TestInstallerDefaults(t *testing.T) {
 	if err != nil || plain != template {
 		t.Fatalf("local installer changed: %v", err)
 	}
-	pub, secret, err := ed25519.GenerateKey(rand.Reader)
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []ed25519.PrivateKey{nil, secret} {
+	for _, key := range []ed25519.PublicKey{nil, pub} {
 		script, err := installerDefaults(template, "some-org/Test_Hub.2", key)
 		if err != nil {
 			t.Fatal(err)
 		}
 		_, defaults, ok := strings.Cut(script, "if (( check )); then")
-		if !ok || !strings.Contains(defaults, `ZEFIR_REPO=${ZEFIR_REPO:-${repo:-some-org/Test_Hub.2}}`) {
+		wantRepo := `ZEFIR_REPO=${ZEFIR_REPO:-${repo:-some-org/Test_Hub.2}}`
+		if key != nil {
+			wantRepo = "ZEFIR_REPO='some-org/Test_Hub.2'"
+		}
+		if !ok || !strings.Contains(defaults, wantRepo) {
 			t.Fatal("repo default or option precedence missing")
 		}
-		want := `ZEFIR_PUBLIC_KEY=${ZEFIR_PUBLIC_KEY:-` + base64.StdEncoding.EncodeToString(pub) + `}`
+		want := "ZEFIR_PUBLIC_KEY='" + base64.StdEncoding.EncodeToString(pub) + "'"
 		if strings.Contains(defaults, want) != (key != nil) {
 			t.Fatal("invalid update key default")
 		}
 	}
-	if _, err := installerDefaults("template without settings", "org/hub", secret); err == nil {
+	if _, err := installerDefaults("template without settings", "org/hub", pub); err == nil {
 		t.Fatal("missing installer settings did not fail the build")
 	}
 }

@@ -29,7 +29,31 @@ type config struct {
 	AllowReboot bool   `json:"allowReboot"`
 }
 
+func loadConfig(path string) (config, error) {
+	var cfg config
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, err
+	}
+	if json.Unmarshal(raw, &cfg) != nil || !safeString(cfg.Token) || !safeString(cfg.ID) {
+		return cfg, errors.New("неверный файл конфигурации агента")
+	}
+	cfg.Panel, err = panelURL(cfg.Panel)
+	return cfg, err
+}
+
+func checkID(path, id string) error {
+	c, err := loadConfig(path)
+	if err != nil || c.ID != id {
+		return errors.New("конфигурация агента не соответствует VPS")
+	}
+	return nil
+}
+
 func Run(args []string) error {
+	if len(args) == 2 && args[0] == "--check-id" {
+		return checkID(configPath, args[1])
+	}
 	f := flag.NewFlagSet("zefir-agent", flag.ContinueOnError)
 	install := f.Bool("install", false, "зарегистрировать VPS и установить службу systemd")
 	panel := f.String("panel", "", "HTTPS-адрес панели")

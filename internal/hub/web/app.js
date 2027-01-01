@@ -111,13 +111,47 @@ function overview(){
  <div class="card">${st.nodes.slice(0,6).map(n=>`<div class="item"><div class="row"><b>${esc(n.name)}</b>${badge(online(n)?'up':'unknown',online(n)?'CPU '+num(n.report.cpu)+'%':'Не на связи')}</div>${bar(n.report.cpu,n.report.cpu>90?'down':'up')}<div class="sub">${size(n.report.rxRate)}/с ↓ · ${size(n.report.txRate)}/с ↑</div></div>`).join('')||btn('addNode','Подключить VPS','','add')}</div></div></div>`
 }
 const ram=r=>r.memTotal?(1-r.memAvail/r.memTotal)*100:0
+function agentLine(n){
+ const a=n.agent||{}, r=n.report
+ if(!n.last)return ''
+ const can=admin()&&a.available&&!a.blocked&&!a.busy
+ const label=a.busy?'Обновление…':a.available?'Доступна '+a.target:''
+ const detail=a.busy?a.message:a.blocked||a.message
+ return `<div class="agent-line rule"><div class="row"><b>Агент ${esc(r.version||'—')}</b>${label?badge(a.busy?'unknown':'partial',label):''}</div>
+ ${detail?`<small class="${a.phase==='failed'?'down':''}" role="status">${esc(detail)}</small>`:''}
+ ${can?btn('agentUpdate',a.method==='ssh'?'Обновить через SSH':'Обновить агента','','versions',n.id):''}</div>`
+}
+const readyAgents=()=>st.nodes.filter(n=>n.agent?.available&&!n.agent.blocked&&n.agent.method==='https'&&online(n))
+function agentList(){
+ const ready=readyAgents()
+ const action=admin()&&ready.length>1?btn('agentBatch','Обновить по HTTPS · '+ready.length,'primary','versions'):''
+ return section('Агенты VPS',action)+`<div class="grid">${st.nodes.filter(n=>n.last).map(n=>`<div class="card"><div class="row"><h3>${esc(n.name)}</h3>${badge(online(n)?'up':'unknown',online(n)?n.report.arch:'Нет связи')}</div>${agentLine(n)}</div>`).join('')||empty('Нет подключённых агентов.')}</div>`
+}
+function agentUpdateDialog(nodes){
+ if(!nodes.length)return
+ const ssh=nodes.length===1&&nodes[0].agent.method==='ssh'
+ if(ssh){addNode(nodes[0]);return}
+ const items=nodes.map(n=>({id:n.id,version:n.agent.target}))
+ modal(nodes.length===1?'Обновить агента':'Обновить агентов',`
+ ${nodes.map(n=>`<div class="card row"><b>${esc(n.name)}</b><span>${esc(n.report.version)} → ${esc(n.agent.target)}</span></div>`).join('')}
+ <p>Панель и агент проверят подпись сборки. На каждом выбранном сервере перезапустится только служба агента. Настройки и история сохранятся.</p>
+ <small>При сбое запуска агент вернётся к предыдущей версии.</small>`,'Подтвердить обновление',async()=>{
+ const failed=[]
+ for (const item of items) {
+  try{await api('updateAgent',item)}catch(e){failed.push(e.message)}
+ }
+ if(failed.length===items.length)throw Error(failed[0])
+ return st.demo?'Демонстрация обновления завершена':failed.length?'Принято '+(items.length-failed.length)+' из '+items.length+'. '+failed[0]:'Обновление запрошено. Статус виден в карточке VPS.'
+ })
+}
 function nodes(){
  return st.nodes.length?`<div class="grid">${st.nodes.map(n=>{
  const r=n.report,yes=online(n)
  return `<div class="card"><div class="row"><h2>${esc(n.name)}</h2>${badge(yes?'up':n.last?'down':'unknown',yes?'На связи':n.last?'Нет связи':'Ждём подключения')}</div><p class="sub">${esc(r.arch)} · ${ago(n.last)}</p>
  ${n.last?`<div class="nums rule"><div>CPU <b>${num(r.cpu)}%</b>${bar(r.cpu)}</div><div>Память <b>${num(ram(r))}%</b>${bar(ram(r),'pink')}</div>
  <div>Приём <b>${size(r.rxRate)}/с</b></div><div>Передача <b>${size(r.txRate)}/с</b></div></div>${chart(n.history)}`:''}
- <div class="actions rule">${btn('node','Подробнее','','',n.id)}${yes&&r.allowReboot?btn('reboot','Перезагрузка','danger','',n.id):''}</div></div>`
+ ${agentLine(n)}
+ <div class="actions rule">${btn('node','Подробнее','','',n.id)}${yes&&!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузка','danger','',n.id):''}</div></div>`
  }).join('')}</div>`:empty('Подключите первый VPS через SSH или установочной командой.')
 }
 function nav(part=false){
@@ -158,7 +192,7 @@ function versions(){
  <p class="low">Последняя проверка · ${ts(r.checked)}</p>${btn('versionsCheck','Проверить обновления','primary','versions')}
  <p>${esc(r.status)}</p>${r.latest?`<h3>Стабильный релиз ${esc(r.latest)}</h3><pre>${esc(r.info)}</pre>${admin()&&r.available?btn('update','Установить','','',r.latest):''}`:''}</div>
  <div class="card block"><h2>Возврат версии</h2><p class="low">Хранятся три предыдущие версии. Перед переключением создаётся копия базы.</p>
- ${list(r.previous).map(v=>`<div class="row"><b>${esc(v)}</b>${admin()?btn('rollback','Вернуть','','',v):''}</div>`).join('')||'<small>Предыдущих версий пока нет.</small>'}</div></div>`
+ ${list(r.previous).map(v=>`<div class="row"><b>${esc(v)}</b>${admin()?btn('rollback','Вернуть','','',v):''}</div>`).join('')||'<small>Предыдущих версий пока нет.</small>'}</div></div>${agentList()}`
 }
 function serviceForm(s={}){
  modal(s.id?'Изменить сервис':'Добавить сервис',`<div class="fields">
@@ -198,12 +232,12 @@ function importDialog(){
  return false
  })
 }
-function addNode(){
- modal('Подключить VPS',`<p class="low">Debian или Ubuntu · amd64 / arm64. Агент будет отправлять метрики по HTTPS и не откроет входящих портов.</p>
- ${field('name','Название VPS','','text','placeholder="Например, Хельсинки" required maxlength=60')}
- ${select('mode','Способ установки',admin()?{password:'SSH · пароль root',key:'SSH · приватный ключ',manual:'Вручную · команда curl'}:{manual:'Вручную · команда curl'})}
+function addNode(existing=null){
+ modal(existing?'Обновить агента через SSH':'Подключить VPS',`${existing?`<div class="card"><b>${esc(existing.name)}</b><p>${esc(existing.report.version)} → ${esc(existing.agent.target)}</p></div><p>Для перехода с v0.1.0 нужен SSH. Панель проверит ID агента и сохранит настройки. Последующие обновления пройдут по HTTPS без пароля и ключа.</p>`:'<p class="low">Debian или Ubuntu · amd64 / arm64. Агент будет отправлять метрики по HTTPS и не откроет входящих портов.</p>'}
+ ${existing?'':field('name','Название VPS','','text','placeholder="Например, Хельсинки" required maxlength=60')}
+ ${select('mode','Способ установки',existing?{password:'SSH · пароль root',key:'SSH · приватный ключ'}:admin()?{password:'SSH · пароль root',key:'SSH · приватный ключ',manual:'Вручную · команда curl'}:{manual:'Вручную · команда curl'})}
  <div id="sshFields" class="fields">${field('host','Адрес VPS','','text','placeholder="vps.example.org"')}${field('port','Порт SSH',22,'number','min=1 max=65535')}${field('username','Пользователь SSH','root','text','','full')}</div>
- ${box('allowReboot','Разрешить штатную перезагрузку ОС через агента',false)}
+ ${existing?'':box('allowReboot','Разрешить штатную перезагрузку ОС через агента',false)}
  <p class="hint">При установке по SSH сначала сверяем отпечаток ключа сервера. Пароль или приватный ключ понадобятся только для установки.</p>`,'Продолжить',async d=>{
  if(d.mode==='manual'){
  const r=await api('newNode',{name:d.name})
@@ -214,7 +248,11 @@ function addNode(){
  modal('Вход по SSH',`<div class="block card"><b>${esc(req.username)}@${esc(req.host)} · ${req.port}</b><code>${esc(r.fingerprint)}</code><small>Сравните этот SHA256 с отпечатком сервера в консоли хостинга.</small></div>
  <label class="box"><input type="checkbox" required>Я сверил отпечаток VPS</label>
  ${d.mode==='password'?field('password','Пароль root','','password','required autocomplete="new-password"'):`<label>Приватный SSH-ключ<textarea class="mono" spellcheck="false" name="privateKey" rows="5" required></textarea></label><label>Прочитать файл ключа<input type="file" id="keyFile"></label>${field('passphrase','Пароль ключа, если есть','','password','autocomplete="new-password"')}<small>Для пользователя, отличного от root, требуется sudo без запроса пароля.</small>`}
- <small>Данные входа передаются только панели по HTTPS. В журнал и базу они не записываются.</small>`,'Установить агента',async creds=>{
+ <small>Данные входа передаются только панели по HTTPS. В журнал и базу они не записываются.</small>`,existing?'Подтвердить обновление':'Установить агента',async creds=>{
+ if(existing){
+ const result=await api('updateAgent',{...req,...creds,fingerprint:r.fingerprint,id:existing.id,version:existing.agent.target})
+ return result.status
+ }
  await api('install',{...req,...creds,fingerprint:r.fingerprint});location.hash='nodes';return 'Агент установлен'
  })
  if($('#keyFile'))$('#keyFile').onchange=async e=>{const f=e.target.files[0];if(f&&f.size<65536)dlg.querySelector('[name=privateKey]').value=await f.text()}
@@ -228,6 +266,7 @@ function nodeDialog(n){
  const r=n.report
  const pair=(k,v)=>`<div><small>${esc(k)}</small><b>${esc(v)}</b></div>`
  modal(n.name,`<div class="row">${badge(online(n)?'up':'unknown',ago(n.last))}<small>${esc(r.version)} · ${esc(r.arch)}</small></div>
+ ${agentLine(n)}
  <div class="nums">${pair('CPU',num(r.cpu)+'%')}${pair('Загрузка за 1 / 5 / 15 мин',[r.load1,r.load5,r.load15].map(num).join(' / '))}
  ${pair('Память',size(r.memTotal-r.memAvail)+' / '+size(r.memTotal))}${pair('Swap',size(r.swapTotal-r.swapFree)+' / '+size(r.swapTotal))}
  ${pair('Время работы',num(Math.floor(r.uptime/3600))+' ч')}${pair('Соединения',r.connections)}
@@ -237,7 +276,7 @@ function nodeDialog(n){
  <div id="plot">${chart(n.history)}</div>
  ${list(r.disks).map(d=>`<div class="card"><b>${esc(d.mount)}</b> · ${size(d.free)} свободно из ${size(d.total)}${bar(100*(1-d.free/(d.total||1)))}<p class="sub">inode · ${num(d.inodesFree)} из ${num(d.inodes)} свободно · Занятость ${d.busy<0?'—':num(d.busy)+'%'}</p></div>`).join('')}
  ${list(r.services).map(s=>`<div class="row"><b>${esc(s.name)}</b>${badge(s.state==='running'?'up':s.state==='stopped'?'down':'unknown',s.state)}<small>CPU ${s.cpu<0?'—':num(s.cpu)+'%'} · ${size(s.memory)}</small></div>`).join('')}
- <div class="actions">${btn('editNode','Настроить','','prefs',n.id)}${r.allowReboot?btn('reboot','Перезагрузить','danger','',n.id):''}${btn('deleteNode','Отключить','ghost','',n.id)}</div>`)
+ <div class="actions">${btn('editNode','Настроить','','prefs',n.id)}${!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузить','danger','',n.id):''}${n.agent?.busy?'':btn('deleteNode','Отключить','ghost','',n.id)}</div>`)
  const f=dlg.querySelector('form'), plot=$('#plot')
  f.onchange=async()=>{try{const p=await api('history',{id:n.id,hours:+f.elements.hours.value});plot.innerHTML=chart(p.points?.length?p.points:n.history,f.elements.metric.value)}catch(e){fail(e)}}
  f.onchange()
@@ -268,6 +307,8 @@ async function action(a,id){
  case 'deleteService':case 'deleteNode':
  modal(s?'Удаление сервиса':'Отключение агента',`<p>Будут удалены настройки и история «${esc((s||n).name)}». ${n?'Доступ агента будет отозван. Служба останется на VPS.':''}</p>`,'Подтвердить',()=>api(a,{id}));break
  case 'addNode':addNode();break
+ case 'agentUpdate':agentUpdateDialog([n]);break
+ case 'agentBatch':agentUpdateDialog(readyAgents());break
  case 'node':nodeDialog(n);break
  case 'editNode':
  modal('Настройки VPS',`${field('name','Название',n.name,'text','required')}
@@ -339,3 +380,4 @@ async function init(){
 }
 init().catch(e=>{app.innerHTML='<main><h1>Не удалось загрузить панель</h1><p>'+esc(e.message)+'</p><a class="btn" href="/">Повторить</a></main>'})
 setInterval(()=>{if(!document.hidden&&!dlg.open&&active!=='prefs'&&!document.querySelector('button:disabled'))refresh().catch(()=>notice('Нет соединения с панелью'))},12000)
+setInterval(()=>{if(!document.hidden&&!dlg.open&&st&&['versions','nodes'].includes(active)&&st.nodes.some(n=>n.agent?.busy))refresh().catch(()=>{})},2500)

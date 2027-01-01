@@ -176,6 +176,9 @@ func (h *Hub) report(r agent.Report, key string, poll bool) (agent.Directive, er
 	if !poll && h.record(n, r, t) {
 		dirty = append(dirty, r.ID)
 	}
+	if busyAgent(n) {
+		h.agentDirective(n, r, poll, &out, t)
+	}
 	if j := n.Job; j != nil {
 		switch {
 		case j.Boot != r.BootID:
@@ -250,6 +253,9 @@ func (h *Hub) reboot(action string, u, chat, msg int64, n *machine, ticket strin
 	if !n.Report.AllowReboot {
 		return nil, errors.New("агент установлен без права перезагрузки")
 	}
+	if busyAgent(n) {
+		return nil, errors.New("идёт обновление агента")
+	}
 	if n.Job != nil || n.Cool > t {
 		return nil, errors.New("перезагрузка уже запрошена или действует блокировка 5 минут")
 	}
@@ -304,6 +310,10 @@ func (h *Hub) tick(t int64) {
 	}
 	changed := false
 	for id, n := range h.d.Machines {
+		if busyAgent(n) && t >= n.Upgrade.Expires {
+			h.upgradeStatus(n, "failed", "Нет подтверждения запуска. Проверьте версию и связь с агентом.")
+			changed = true
+		}
 		if h.Demo && n.Token == "demo" {
 			n.Last = t
 		}

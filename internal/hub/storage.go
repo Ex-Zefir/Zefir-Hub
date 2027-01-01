@@ -53,6 +53,7 @@ type Point struct {
 	TX  float64 `json:"tx"`
 }
 type Node struct {
+	Agent      agentView    `json:"agent"`
 	ID         string       `json:"id"`
 	Name       string       `json:"name"`
 	Units      []string     `json:"units"`
@@ -68,6 +69,7 @@ type Node struct {
 }
 type machine struct {
 	Node
+	Upgrade                     *upgradeJob
 	Code, Token, Month          string
 	Expires, CPUStart, RAMStart int64
 	Job                         *job
@@ -110,6 +112,9 @@ type Hub struct {
 	sshLimit        chan struct{}
 	edits           chan updateMsg
 	lastCleanup     int64
+	artifacts       sync.Mutex
+	agentPaths      sync.Map
+	switching       bool
 }
 
 func token() string {
@@ -184,6 +189,11 @@ func open(ctx context.Context, c Config) (*Hub, error) {
 	h.gp.RestoreUsage(h.d.Usage)
 	h.d.Release.Previous = h.previous()
 	h.d.Release.Available = newer(h.d.Release.Latest, h.Version)
+	for _, n := range h.d.Machines {
+		if j := n.Upgrade; j != nil && (j.Phase == "preparing" || j.Phase == "ssh") {
+			h.upgradeStatus(n, "failed", "Панель перезапустилась. Проверьте версию агента перед повтором.")
+		}
+	}
 	return h, nil
 }
 
@@ -435,7 +445,9 @@ func (h *Hub) list() []checks.Service {
 func (h *Hub) snapshot(u int64) json.RawMessage {
 	nodes := []Node{}
 	for _, n := range h.d.Machines {
-		nodes = append(nodes, n.Node)
+		view := n.Node
+		view.Agent = h.agentView(n)
+		nodes = append(nodes, view)
 	}
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
 	alerts := []event{}

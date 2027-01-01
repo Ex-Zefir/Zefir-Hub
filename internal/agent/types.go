@@ -4,6 +4,9 @@ package agent
 // Version may be supplied by the release build via -ldflags -X.
 var Version = "dev"
 
+// PublicKey is the base64-encoded Ed25519 public key embedded at release time.
+var PublicKey string
+
 const (
 	EnrollPath = "/api/agent/enroll"
 	ReportPath = "/api/agent/report"
@@ -57,6 +60,9 @@ type Report struct {
 	Services    []Service `json:"services"`
 	JobID       string    `json:"jobId,omitempty"`
 	JobResult   string    `json:"jobResult,omitempty"`
+	CanUpdate   bool      `json:"canUpdate"`
+	UpdateID    string    `json:"updateId,omitempty"`
+	UpdateError string    `json:"updateError,omitempty"`
 }
 
 type Disk struct {
@@ -81,9 +87,18 @@ type Directive struct {
 	Units      []string `json:"units"`
 	Containers []string `json:"containers"`
 	Reboot     *Reboot  `json:"reboot,omitempty"`
+	Update     *Update  `json:"update,omitempty"`
 }
 
-// Reboot is the sole supported action. Expires is a UTC Unix timestamp in seconds.
+// Update is signed for exactly one architecture, version and binary SHA-256.
+type Update struct {
+	ID        string `json:"id"`
+	Version   string `json:"version"`
+	Signature string `json:"signature"`
+	Expires   int64  `json:"expires"`
+}
+
+// Expires is a UTC Unix timestamp in seconds.
 type Reboot struct {
 	ID      string `json:"id"`
 	BootID  string `json:"bootId"`

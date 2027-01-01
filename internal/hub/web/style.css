@@ -92,3 +92,8 @@ button,a.btn{min-height:41px;padding:9px 12px}.card{padding:17px}.stats{gap:8px;
 .section{margin-top:24px}.fields{gap:12px}dialog{padding:18px}.grid{gap:12px}.track{gap:2px;height:26px}input,select,textarea{font-size:16px!important}
 }
 @media(max-width:400px){.fields{grid-template-columns:1fr}.stats .card{padding:11px 8px}.stats .card .low{font-size:11px}main{padding-inline:13px}.mob.nav a,.mob.nav button{font-size:10px;padding-inline:3px}}
+.agent-line{display:grid;gap:11px;font-size:14px;min-width:0}
+.agent-line button{justify-self:start;color:var(--mint,#57ead4)}
+.agent-line small{overflow-wrap:anywhere;line-height:1.55}
+.agent-line .row{flex-wrap:wrap}
+.agent-line small.down{color:#ff819e}
