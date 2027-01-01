@@ -2,6 +2,11 @@
 const $=s=>document.querySelector(s), app=$('#app'), dlg=$('#dialog')
 let st, pub, active, interval, handler, refreshId=0
 const icons={
+ chevron:'M9 5l7 7-7 7',
+ globe:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M2.5 12h19M12 2.5c5.2 5 5.2 14 0 19-5.2-5-5.2-14 0-19Z',
+ layers:'M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5',
+ house:'M3 10.5 12 3l9 7.5v9a1.5 1.5 0 0 1-1.5 1.5H15v-7H9v7H4.5A1.5 1.5 0 0 1 3 19.5Z',
+ dots:'M4 12h.1M12 12h.1M20 12h.1',
  home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  server:'M3 3h18v7H3z M3 14h18v7H3z M6 6.5h2 M6 17.5h2',
  pulse:'M2 12h5l3-9 4 18 3-9h5',prefs:'M3 7h3m4 0h11M3 17h11m4 0h3M6 5h4v4H6zM14 15h4v4h-4z',
@@ -84,10 +89,20 @@ function brand(){
  return '<a href="#home" class="logo" aria-label="Zefir.ink Hub"><img src="/logo.webp" alt="Zefir.ink"><sub>HUB</sub></a>'
 }
 function masthead(isPublic=false){
- const profile=isPublic?'':btn('profile',admin()?'Владелец':'Администратор','profileLink','')
- return `<header class="mast">${brand()}${isPublic?'':`<nav aria-label="Разделы" class="nav">${nav(true)}${btn('menu','Ещё',Object.keys(pages).slice(4).includes(active)?'sel':'','more')}</nav>`}${isPublic?'':profile}</header>`
+ if(isPublic)return `<header class="mast">${brand()}</header>`
+ const profile=btn('profile',admin()?'Владелец':'Администратор','profileLink')
+ const more=`<button type="button" class="${primaryPages.includes(active)?'':'sel'}" data-action="menu" aria-expanded="false" aria-controls="moreMenu">${ico('more')}<span class="mobileIcons">${ico('dots')}${ico('close')}</span>Ещё</button>`
+ return `<header class="mast">${brand()}<div class="navWrap">
+ <button class="menuShade" type="button" aria-label="Закрыть меню" tabindex="-1"></button>
+ <nav aria-label="Разделы" class="nav">${nav(primaryPages)}${more}</nav>
+ <div id="moreMenu" class="dock" hidden>
+ <div class="sheetHead"><div class="grip" aria-hidden="true"></div>
+ <button class="sheetAccount" data-action="profile" type="button">
+ <span class="portrait" aria-hidden="true"></span>
+ <span>Мой профиль<small>${admin()?'Владелец':'Администратор'}</small></span>${ico('chevron')}
+ </button></div>
+ ${moreLinks()}</div></div>${profile}</header>`
 }
-
 function cards(services,privateView){
  if(!services.length)return empty(privateView?'Добавьте первый сервис для проверки через Globalping.':'Пока нет опубликованных сервисов.')
  return `<div class="grid">${services.map(s=>`<article class="card">
@@ -175,9 +190,57 @@ function nodes(){
  <div class="actions rule">${btn('node','Подробнее','','',n.id)}${btn('editNode','Изменить','ghost','',n.id)}${yes&&!n.agent?.busy&&r.allowReboot?btn('reboot','Перезагрузка','danger','',n.id):''}</div></div>`
  }).join('')}</div>`:empty('Подключите первый VPS через SSH или установочной командой.')
 }
-function nav(part=false){
- return Object.entries(pages).slice(0,part?4:8).map(([k,v])=>`${k==='prefs'?'<div class="eyebrow">Управление</div>':''}<a href="#${k}" class="${active===k?'sel':''}">${ico(pageIcon(k))}${v}${!part&&k==='home'&&st.alerts?.length?'<small>'+st.alerts.length+'</small>':''}</a>`).join('')
+const primaryPages=['home','services','nodes','groups']
+function nav(keys){
+ const mobileIcon={home:'house',groups:'layers'}
+ return keys.map(k=>`<a href="#${k}"${active===k?' class="sel" aria-current="page"':''}>${ico(pageIcon(k))}${mobileIcon[k]?`<span class="mobileIcons">${ico(mobileIcon[k])}</span>`:''}${pages[k]}</a>`).join('')
 }
+function moreLinks(){
+ const extra=Object.keys(pages).filter(k=>!primaryPages.includes(k))
+ return `<nav class="navset" aria-label="Дополнительные разделы">${nav(extra)}<a href="#public"><span class="mobileIcons">${ico('globe')}</span>${ico('open')}Статус сети</a></nav>`
+}
+const narrow=matchMedia('(max-width:980px)')
+function closeMore(focus=false){
+ const menu=$('#moreMenu')
+ if(!menu||menu.hidden)return
+ menu.hidden=true
+ menu.style.translate=''
+ const trigger=$('[data-action=menu]')
+ trigger.setAttribute('aria-expanded','false')
+ if(focus)trigger.focus()
+}
+function toggleMore(trigger){
+ const menu=$('#moreMenu')
+ if(!menu.hidden){closeMore(true);return}
+ menu.hidden=false
+ menu.scrollTop=0
+ trigger.setAttribute('aria-expanded','true')
+ if(narrow.matches)$('.menuShade').addEventListener('touchend',dismissSheet,{passive:false})
+ else menu.querySelector('a').focus({preventScroll:true})
+}
+// A tap immediately after a swipe can end without a synthesized click.
+function dismissSheet(e){
+ e.preventDefault()
+ closeMore(true)
+}
+narrow.addEventListener('change',()=>closeMore())
+document.addEventListener('pointerdown',e=>{
+ const grip=e.target.closest('.grip')
+ if(!grip||!e.isPrimary||e.button!==0)return
+ const menu=grip.closest('#moreMenu'),start=e.clientY
+ grip.setPointerCapture(e.pointerId)
+ grip.onpointermove=ev=>{
+  const distance=Math.max(0,ev.clientY-start)
+  menu.style.translate='0 '+Math.min(distance,menu.offsetHeight)+'px'
+ }
+ grip.onlostpointercapture=()=>{
+  grip.onpointermove=grip.onpointerup=grip.onlostpointercapture=null
+  menu.style.translate=''
+ }
+ grip.onpointerup=ev=>{if(ev.clientY-start>44)closeMore(true)}
+})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMore(true)})
+document.addEventListener('focusin',e=>{if(!e.target.closest('.navWrap'))closeMore()})
 const opLabels={reboot:'Перезагрузить VPS',start:'Запустить',stop:'Остановить',restart:'Перезапустить'}
 const groupList=()=>list(st.groups)
 const targets=n=>[...list(n.units).map(x=>'systemd:'+x),...list(n.containers).map(x=>'docker:'+x)]
@@ -244,7 +307,7 @@ function panel(){
  return `<main class="page-${active}">${masthead()}${heading}${body[active]()}</main>`
 }
 function profileMenu(){
- return `<div class="row"><div><b>${admin()?'Владелец':'Администратор'}</b><p class="sub">Telegram ID ${st.user}</p></div><small>Zefir Hub ${esc(st.version)}</small></div><nav class="navset">${nav()}<a href="#public">${ico('open')}Статус сети</a></nav>${btn('logout','Выйти','ghost','exit')}`
+ return `<div class="row"><div><b>${admin()?'Владелец':'Администратор'}</b><p class="sub">Telegram ID ${st.user}</p></div><small>Zefir Hub ${esc(st.version)}</small></div>${btn('logout','Выйти','ghost','exit')}`
 }
 
 function people(){
@@ -384,7 +447,7 @@ async function action(a,id){
  case 'rebootGroup':case 'restartGroup':await planBatch({op:a==='rebootGroup'?'reboot':'restart',groups:[id]});break
  case 'multi':case 'someNodes':multiForm(a==='multi');break
  case 'dropGroup':modal('Удалить группу?','Серверы и сервисы сохранятся.','Удалить',()=>api('collection',{id,remove:true}));break
- case 'profile':case 'menu':modal('Zefir.ink',profileMenu());break
+ case 'profile':modal('Профиль',profileMenu());break
  case 'addService':case 'editService':serviceForm(s);break
  case 'import':importDialog();break
  case 'service':
@@ -421,6 +484,9 @@ async function action(a,id){
 }
 document.addEventListener('click',e=>{
  const el=e.target.closest('button[data-action]')
+ if(el?.dataset.action==='menu'){toggleMore(el);return}
+ if(e.target.closest('#moreMenu')&&!e.target.closest('a,button'))return
+ closeMore(e.target.matches('.menuShade')||el?.dataset.action==='profile'&&narrow.matches)
  if(e.target.closest('a[href^="#"]'))dlg.close()
  if(!el||el.disabled)return
  el.disabled=true
@@ -470,5 +536,5 @@ async function init(){
  return refresh()
 }
 init().catch(e=>{app.innerHTML='<main><h1>Не удалось загрузить панель</h1><p>'+esc(e.message)+'</p><a class="btn" href="/">Повторить</a></main>'})
-setInterval(()=>{if(!document.hidden&&!dlg.open&&active!=='prefs'&&!document.querySelector('button:disabled'))refresh().catch(()=>notice('Нет соединения с панелью'))},12000)
-setInterval(()=>{if(!document.hidden&&!dlg.open&&st&&['versions','nodes'].includes(active)&&st.nodes.some(n=>n.agent?.busy))refresh().catch(()=>{})},2500)
+setInterval(()=>{if(!document.hidden&&!dlg.open&&!$('#moreMenu:not([hidden])')&&active!=='prefs'&&!document.querySelector('button:disabled'))refresh().catch(()=>notice('Нет соединения с панелью'))},12000)
+setInterval(()=>{if(!document.hidden&&!dlg.open&&!$('#moreMenu:not([hidden])')&&st&&['versions','nodes'].includes(active)&&st.nodes.some(n=>n.agent?.busy))refresh().catch(()=>{})},2500)

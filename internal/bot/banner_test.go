@@ -1,8 +1,10 @@
 package bot
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"path"
@@ -11,6 +13,53 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestRebootPhoto(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		chat, thread int64
+	}{
+		{"group topic", -1001, 37},
+		{"private", 102, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setup(t)
+			if _, err := jpeg.Decode(bytes.NewReader(f.photo)); err != nil {
+				t.Fatalf("invalid bundled JPEG: %v", err)
+			}
+			m := msg(102, tc.chat, "/reboot")
+			m.Thread, m.Topic = tc.thread, tc.thread != 0
+			f.b.handle(t.Context(), update{Message: m})
+			first := f.last()
+			if len(f.writes) != 1 || first.Method != "sendPhoto" || first.Chat != tc.chat ||
+				first.Thread != tc.thread || first.Protected != (tc.chat > 0) {
+				t.Fatalf("unexpected photo destination: %+v", first)
+			}
+			f.expectLabels("Отдельные серверы")
+			for _, label := range []string{"Отдельные серверы", "Север", "Отмена"} {
+				f.choose(102, label)
+				got := f.last()
+				if got.Method != "editMessageCaption" || got.Message != first.Message || got.Chat != first.Chat {
+					t.Fatalf("%q did not edit the original photo: %+v", label, got)
+				}
+			}
+			if len(f.writes) != 4 || len(f.find("cancel")) != 1 || len(f.find("confirm")) != 0 ||
+				!strings.Contains(f.last().Caption, "отменена") {
+				t.Fatal("cancellation did not finish in the original caption")
+			}
+		})
+	}
+}
+
+func TestRebootPhotoByName(t *testing.T) {
+	f := setup(t)
+	f.command(102, -1001, "/reboot Север")
+	f.expectLabels("Перезагрузить", "Отмена")
+	if f.writes[0].Method != "sendPhoto" || f.last().Message != f.writes[0].Message ||
+		!strings.Contains(f.last().Caption, "Север") {
+		t.Fatal("direct reboot confirmation must use the original photo")
+	}
+}
 
 func TestBannerFallback(t *testing.T) {
 	t.Run("explicit refusal preserves the menu", func(t *testing.T) {
@@ -45,6 +94,44 @@ func TestBannerFallback(t *testing.T) {
 		}
 	})
 
+	t.Run("forbidden photos fall back to a working text menu", func(t *testing.T) {
+		f := setup(t)
+		plain := f.b.http.Transport
+		var methods []string
+		var photo output
+		f.b.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			method := path.Base(r.URL.Path)
+			methods = append(methods, method)
+			if method != "sendPhoto" {
+				return plain.RoundTrip(r)
+			}
+			photo = f.parsePhoto(r)
+			return &http.Response{StatusCode: http.StatusForbidden,
+				Body: io.NopCloser(strings.NewReader(`{"ok":false,"error_code":403}`))}, nil
+		})
+		m := msg(102, -1001, "/reboot")
+		m.Thread, m.Topic = 37, true
+		f.b.handle(t.Context(), update{Message: m})
+		if !slices.Equal(methods, []string{"sendPhoto", "sendMessage"}) || len(f.writes) != 1 {
+			t.Fatalf("unexpected delivery attempts: %v", methods)
+		}
+		got := f.last()
+		if got.Caption != "" || got.Text != photo.Caption || got.Chat != m.Chat.ID || got.Thread != m.Thread ||
+			len(got.Rich.Blocks) != 0 || !reflect.DeepEqual(got.Markup, photo.Markup) {
+			t.Fatal("text fallback lost the topic, caption or keyboard")
+		}
+		for _, label := range []string{"Отдельные серверы", "Север", "Отмена"} {
+			f.choose(102, label)
+			p := f.last()
+			if p.Method != "editMessageText" || p.Message != got.Message || p.Caption != "" || len(p.Rich.Blocks) != 0 {
+				t.Fatalf("expected plain edits for the fallback message, got %+v", p)
+			}
+		}
+		if len(f.find("cancel")) != 1 {
+			t.Fatal("fallback keyboard did not cancel the reboot")
+		}
+	})
+
 	t.Run("uncertain delivery is never retried", func(t *testing.T) {
 		f := setup(t)
 		var methods []string
@@ -53,7 +140,7 @@ func TestBannerFallback(t *testing.T) {
 			return nil, errors.New("connection lost after sending the request")
 		})
 		f.command(102, -1001, "/reboot")
-		if !slices.Equal(methods, []string{"sendRichMessage"}) || len(f.b.actions) != 0 {
+		if !slices.Equal(methods, []string{"sendPhoto"}) || len(f.b.actions) != 0 {
 			t.Fatalf("network failure retried or left active buttons: %v", methods)
 		}
 	})

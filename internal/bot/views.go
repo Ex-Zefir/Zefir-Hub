@@ -319,7 +319,7 @@ func (s *screen) rebootMenu(p int) {
 	if len(groups) == 0 {
 		title = "Выберите сервер для перезагрузки."
 	}
-	s.showBanner(title, k, "tg-reboot.jpg")
+	s.showReboot(title, k)
 }
 
 func (s *screen) rebootServers(p, back int) {
@@ -338,7 +338,7 @@ func (s *screen) rebootServers(p, back int) {
 	if len(list) == 0 {
 		title = "Нет доступных серверов."
 	}
-	s.showBanner(title, k, "tg-reboot.jpg")
+	s.showReboot(title, k)
 }
 
 func (s *screen) nodes(p int) {
@@ -499,7 +499,7 @@ func (s *screen) upgradeAgent(action, arg string) {
 
 func (s *screen) prepareReboot(n *node) {
 	// Both dispatcher calls must use the exact same bot-authored message ID.
-	if s.msg == 0 && !s.show("Проверяю доступность «"+n.Name+"»…", nil) {
+	if s.msg == 0 && !s.showReboot("Проверяю доступность «"+n.Name+"»…", nil) {
 		return
 	}
 	var result struct {

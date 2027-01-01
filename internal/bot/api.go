@@ -26,21 +26,23 @@ import (
 type Dispatcher func(ctx context.Context, userID, chatID, messageID int64, action string, data json.RawMessage) (json.RawMessage, error)
 
 type Bot struct {
-	token    string
-	panel    string
-	http     *http.Client
-	dispatch Dispatcher
+	token       string
+	panel       string
+	rebootPhoto []byte
+	http        *http.Client
+	dispatch    Dispatcher
 	// Only accessed on the single polling goroutine.
 	username string
 	dialogs  map[int64]*dialog
 	actions  map[string]ticket
 }
 
-func New(token, publicURL string, dispatch Dispatcher) *Bot {
+func New(token, publicURL string, rebootPhoto []byte, dispatch Dispatcher) *Bot {
 	return &Bot{
 		token: token, panel: strings.TrimRight(publicURL, "/"), dispatch: dispatch,
-		http:    &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
-		dialogs: map[int64]*dialog{}, actions: map[string]ticket{},
+		rebootPhoto: rebootPhoto,
+		http:        &http.Client{Timeout: 40 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		dialogs:     map[int64]*dialog{}, actions: map[string]ticket{},
 	}
 }
 
@@ -137,8 +139,16 @@ type apiError struct{ code, retry int }
 
 func (e *apiError) Error() string { return fmt.Sprintf("Telegram API, код %d", e.code) }
 
-// Never return raw HTTP errors: the URL embeds the bot credential.
 func (b *Bot) call(ctx context.Context, method string, data any, result any) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return errors.New("не удалось подготовить сообщение")
+	}
+	return b.request(ctx, method, "application/json", raw, result)
+}
+
+// Never return raw HTTP errors: the URL embeds the bot credential.
+func (b *Bot) request(ctx context.Context, method, contentType string, raw []byte, result any) error {
 	if b.token == "" {
 		return errors.New("Telegram не настроен")
 	}
@@ -147,15 +157,11 @@ func (b *Bot) call(ctx context.Context, method string, data any, result any) err
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 	}
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return errors.New("не удалось подготовить сообщение")
-	}
 	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.telegram.org/bot"+b.token+"/"+method, bytes.NewReader(raw))
 	if err != nil {
 		return errors.New("проверьте токен Telegram")
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -221,8 +227,7 @@ func (b *Bot) show(ctx context.Context, chatID, messageID, thread int64, text st
 		}
 	}
 	var sent message
-	// Keep one message throughout a confirmation. Rich menus and plain progress
-	// messages both use editMessageText, including after a hub restart.
+	// Rich overview messages can switch back to regular text on navigation.
 	if art != "" && strings.HasPrefix(b.panel, "https://") {
 		rich := maps.Clone(p)
 		delete(rich, "text")
@@ -241,8 +246,7 @@ func (b *Bot) show(ctx context.Context, chatID, messageID, thread int64, text st
 		}
 		// A definite refusal can occur in text-only groups or on older Bot API
 		// servers. Never send twice when delivery is uncertain.
-		var refusal *apiError
-		if !errors.As(err, &refusal) || (refusal.code != 400 && refusal.code != 403 && refusal.code != 404) {
+		if !mediaRefused(err) {
 			return 0, err
 		}
 	}
@@ -259,6 +263,15 @@ func (b *Bot) Send(ctx context.Context, chatID int64, text string) (int64, error
 func (b *Bot) Edit(ctx context.Context, chatID, messageID int64, text string) error {
 	if messageID <= 0 {
 		return errors.New("нужен идентификатор сообщения")
+	}
+	// Progress can outlive the bot process. The persisted message ID can also
+	// point to a text-only menu (older versions, restricted chats, long plans).
+	if fitsCaption(text) {
+		_, err := b.caption(ctx, chatID, messageID, text, nil)
+		var refusal *apiError
+		if !errors.As(err, &refusal) || refusal.code != http.StatusBadRequest {
+			return err
+		}
 	}
 	_, err := b.show(ctx, chatID, messageID, 0, text, nil, "")
 	return err

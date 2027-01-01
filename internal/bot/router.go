@@ -86,6 +86,8 @@ type state struct {
 // raw JSON, server identifiers or reboot secrets in Telegram callback_data.
 type ticket struct {
 	actor, chat, message int64
+	thread               int64
+	photo                bool
 	action, arg          string
 	until                time.Time
 	form                 string
@@ -104,6 +106,7 @@ type screen struct {
 	ctx                      context.Context
 	bot                      *Bot
 	actor, chat, msg, thread int64
+	photo                    bool
 	data                     state
 	pending                  map[string]ticket
 }
@@ -176,7 +179,13 @@ func (s *screen) show(text string, k keyboard) bool {
 	return s.showBanner(text, k, "")
 }
 func (s *screen) showBanner(text string, k keyboard, art string) bool {
+	if s.photo {
+		return s.bindMessage(s.bot.caption(s.ctx, s.chat, s.msg, text, k))
+	}
 	id, err := s.bot.show(s.ctx, s.chat, s.msg, s.thread, text, k, art)
+	return s.bindMessage(id, err)
+}
+func (s *screen) bindMessage(id int64, err error) bool {
 	if err != nil || id <= 0 {
 		log.Printf("telegram message: %v", err)
 		return false
@@ -189,6 +198,7 @@ func (s *screen) showBanner(text string, k keyboard, art string) bool {
 	s.msg = id
 	for key, v := range s.pending {
 		v.message = id
+		v.photo, v.thread = s.photo, s.thread
 		s.bot.actions[key] = v
 	}
 	s.pending = nil
@@ -241,6 +251,10 @@ func (b *Bot) handle(ctx context.Context, u update) {
 				}
 			}
 			action, arg = t.action, t.arg
+			s.photo, s.thread = t.photo, t.thread
+			if s.photo && action == "menu" {
+				s.photo, s.msg = false, 0
+			}
 			delete(b.actions, cb.Data)
 		}
 		s.ack(cb, "")
@@ -486,6 +500,19 @@ func (s *screen) route(action, arg string) {
 				k = append(k, s.nav())
 			}
 			s.show("Список серверов не помещается в сообщение. Для подтверждения откройте панель.", k)
+			return
+		}
+		if s.photo && !fitsCaption(body) {
+			// A photo caption is shorter than a text message. Never truncate
+			// the list or transfer a ticket bound to the old message ID.
+			cancel()
+			if !s.show("Полный список серверов будет в отдельном сообщении.", nil) {
+				return
+			}
+			s.photo, s.msg = false, 0
+			if s.show("Готовлю список серверов для подтверждения…", nil) {
+				s.route("batch", arg)
+			}
 			return
 		}
 		if !s.show(body, keyboard{{s.btn("Перезагрузить", "confirm", plan.Ticket), s.btn("Отмена", "cancel", plan.Ticket)}}) {

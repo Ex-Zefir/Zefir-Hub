@@ -47,8 +47,17 @@ try{
  await wait('!!document.querySelector(".stats")')
  await snap('overview')
  await js("document.querySelector('[data-action=menu]').click()")
- await wait("dlg.open && dlg.querySelector('a[href=\"#versions\"]')")
- await js("dlg.querySelector('a[href=\"#versions\"]').click()")
+ await wait("!dlg.open && !document.querySelector('#moreMenu').hidden")
+ const extraLinks="Array.from(document.querySelectorAll('.navset a'), a=>a.hash)"
+ const expected=['#history','#prefs','#people','#versions','#public']
+ assert.deepEqual(await js(extraLinks),expected)
+ assert.ok(await js("document.querySelector('#moreMenu').getBoundingClientRect().top > document.querySelector('[data-action=menu]').getBoundingClientRect().bottom"))
+ await snap('more-desktop')
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'})
+ await wait("document.querySelector('#moreMenu').hidden && document.activeElement.dataset.action==='menu'")
+ await js("document.querySelector('[data-action=menu]').click();document.querySelector('h1').click()")
+ await wait("document.querySelector('#moreMenu').hidden")
+ await js("document.querySelector('[data-action=menu]').click();document.querySelector('#moreMenu a[href=\"#versions\"]').click()")
  await wait("!dlg.open && !!document.querySelector('main.page-versions')")
  await js("location.hash='groups'");await wait('!!document.querySelector("main [data-action=collection]")')
  await js("document.querySelector('main [data-action=collection]').click();dlg.querySelector('[name=name]').value='Example';dlg.querySelector('[name=item_node0]').checked=true;dlg.querySelector('[name=item_srv0]').checked=true;dlg.querySelector('form').requestSubmit()")
@@ -60,7 +69,46 @@ try{
  await js("document.querySelector('main [data-action=order]').click();dlg.querySelector('[data-move=down]').click();dlg.querySelector('form').requestSubmit()")
  await wait("!dlg.open&&st.nodes[0].id!=="+JSON.stringify(old))
  for(const w of [1360,1000,768,390,320]){
- await resize(w,w===1360?960:844)
+ await resize(w,w===1360?960:w===320?568:844)
+ if(w<=390){
+ await js("location.hash='home'");await wait("!!document.querySelector('main.page-home')")
+ const toggle=()=>js("document.querySelector('[data-action=menu]').click()")
+ const openMore=async()=>{await toggle();await wait("!dlg.open && !document.querySelector('#moreMenu').hidden")}
+ await openMore()
+ await snap(w===390?'more-mobile':'more-small')
+ const links=await js("Array.from(document.querySelectorAll('#moreMenu .navset a'),a=>a.hash)")
+ assert.deepEqual(links.sort(),expected.toSorted(),`missing or duplicate links at ${w}px`)
+ assert.ok(await js(`(()=>{
+  const menu=document.querySelector('#moreMenu'), box=menu.getBoundingClientRect()
+  const bar=document.querySelector('[data-action=menu]').closest('nav').getBoundingClientRect()
+  return box.top>=0 && box.bottom<=bar.top && box.bottom<=innerHeight && box.left>=0 && box.right<=innerWidth &&
+   [...menu.querySelectorAll('.navset a,[data-action=profile]')].every(el=>{
+    const r=el.getBoundingClientRect()
+    return el.checkVisibility({opacityProperty:true,visibilityProperty:true}) && r.width>0 && r.height>0 &&
+     r.left>=box.left && r.right<=box.right && r.top>=box.top && r.bottom<=box.bottom &&
+     el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+   })
+ })()`),`obscured mobile menu at ${w}px`)
+ if(w===390){
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true})
+  const y=await js("document.querySelector('.grip').getBoundingClientRect().top+12")
+  const touch=async(type,dy)=>call('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:w/2,y:y+dy}]})
+  await touch('touchStart',0);await touch('touchMove',32);await touch('touchMove',78);await touch('touchEnd')
+  await wait("document.querySelector('#moreMenu').hidden")
+  await openMore();await delay(240)
+  assert.ok(await js("document.elementFromPoint(195,"+(y-120)+").matches('.menuShade')"),'backdrop must intercept touches')
+  await touch('touchStart',-120);await touch('touchEnd')
+  await wait("document.querySelector('#moreMenu').hidden && !dlg.open")
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false})
+  await openMore()
+ }
+ await toggle();await wait("!dlg.open && document.querySelector('#moreMenu').hidden")
+ await openMore();await js("document.querySelector('#moreMenu a[href=\"#history\"]').click()")
+ await wait("!dlg.open && document.querySelector('#moreMenu').hidden && !!document.querySelector('main.page-history')")
+ await openMore();await js("document.querySelector('#moreMenu [data-action=profile]').click()")
+ await wait("dlg.open && !!dlg.querySelector('[data-action=logout]')")
+ await js("dlg.close()")
+ }
  for(const name of ['home','services','nodes','groups','people','history','prefs','versions','public']){
  await js("location.hash='"+name+"'");await delay(140)
  await wait(`!!document.querySelector('main.${name==='public'?'public':'page-'+name}')`)

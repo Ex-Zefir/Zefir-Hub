@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -175,6 +176,73 @@ func TestRebootGroupRequiresInitiatorConfirmation(t *testing.T) {
 		if calls := f.find("confirm"); len(calls) != 1 || calls[0].data != `{"ticket":"secret-ticket-batch"}` ||
 			calls[0].message != confirmation.Message || calls[0].chat != chat || calls[0].actor != 102 {
 			t.Fatalf("wrong group confirmation: %+v", calls)
+		}
+	}
+}
+
+func TestLongRebootConfirmationUsesNewTicketInSameTopic(t *testing.T) {
+	f := setup(t)
+	f.state = `{"groups":[{"id":"west","name":"Запад","nodes":["a"]}]}`
+	var names []payload
+	for i := 0; i < 32; i++ {
+		names = append(names, payload{"Name": fmt.Sprintf("Сервер %02d · %s", i, strings.Repeat("x", 32))})
+	}
+	dispatch := f.b.dispatch
+	f.b.dispatch = func(ctx context.Context, user, chat, id int64, action string, data json.RawMessage) (json.RawMessage, error) {
+		out, err := dispatch(ctx, user, chat, id, action, data)
+		if action == "batch" && err == nil {
+			return json.Marshal(payload{"ticket": fmt.Sprint(id), "plan": payload{"Name": "Запад", "Steps": names}})
+		}
+		return out, err
+	}
+	m := msg(102, -1001, "/reboot")
+	m.Topic, m.Thread = true, 171
+	f.b.handle(t.Context(), update{Message: m})
+	first := f.last()
+	f.choose(102, "Запад")
+	f.expectLabels("Перезагрузить", "Отмена")
+	last := f.last()
+	if last.Method != "editMessageText" || first.Message == last.Message || fitsCaption(last.Text) ||
+		!strings.Contains(last.Text, "Сервер 31") {
+		t.Fatal("expected a full text preview of the entire group")
+	}
+	if len(f.writes) != 4 || f.writes[1].Method != "editMessageCaption" || len(f.writes[1].Markup.Keyboard) != 0 ||
+		f.writes[2].Method != "sendMessage" || f.writes[2].Thread != m.Thread {
+		t.Fatal("stale menu or wrong confirmation topic")
+	}
+	if c := f.find("cancel"); len(c) != 1 || c[0].message != first.Message || c[0].data != fmt.Sprintf(`{"ticket":"%d"}`, first.Message) {
+		t.Fatal("the first request was not cancelled")
+	}
+	f.click(102, -1001, first.Message, f.button("Перезагрузить").Data)
+	if len(f.find("confirm")) != 0 {
+		t.Fatal("first message still controls the new request")
+	}
+	f.choose(102, "Перезагрузить")
+	if c := f.find("confirm"); len(c) != 1 || c[0].message != last.Message || c[0].data != fmt.Sprintf(`{"ticket":"%d"}`, last.Message) {
+		t.Fatal("confirmation is not scoped to the full preview")
+	}
+}
+
+func TestRebootStatusAfterRestart(t *testing.T) {
+	for _, photo := range []bool{true, false} {
+		f := setup(t) // A fresh instance has no in-memory keyboard state.
+		next := f.b.http.Transport
+		edits := 0
+		f.b.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			edits++
+			if !photo && path.Base(r.URL.Path) == "editMessageCaption" {
+				return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"ok":false,"error_code":400}`))}, nil
+			}
+			return next.RoundTrip(r)
+		})
+		if err := f.b.Edit(t.Context(), -1001, 228, "Панель снова на связи"); err != nil {
+			t.Fatal(err)
+		}
+		got := f.last()
+		if got.Message != 228 || got.Chat != -1001 || len(got.Markup.Keyboard) > 0 ||
+			(photo && (got.Method != "editMessageCaption" || edits != 1)) ||
+			(!photo && (got.Method != "editMessageText" || edits != 2)) {
+			t.Fatalf("unexpected status edit: %+v", got)
 		}
 	}
 }

@@ -138,6 +138,10 @@ func bytesOf(a any) json.RawMessage {
 	return b
 }
 func open(ctx context.Context, c Config) (*Hub, error) {
+	rebootPhoto, err := files.ReadFile("web/tg-reboot.jpg")
+	if err != nil {
+		return nil, err
+	}
 	if e := os.MkdirAll(c.Data, 0700); e != nil {
 		return nil, e
 	}
@@ -147,7 +151,7 @@ func open(ctx context.Context, c Config) (*Hub, error) {
 	}
 	h := &Hub{hostBoot: localBoot(), Config: c, db: db, ctx: ctx, services: map[string]*checks.Service{}, running: map[string]bool{}, sessions: map[string]session{}, links: map[string]session{}, tickets: map[string]job{}, gp: checks.NewClient(c.Globalping), exit: make(chan struct{}), sshLimit: make(chan struct{}, 2)}
 	h.edits = make(chan updateMsg, 128)
-	h.tg = bot.New(c.Telegram, c.URL, h.dispatch)
+	h.tg = bot.New(c.Telegram, c.URL, rebootPhoto, h.dispatch)
 	budget := 240
 	if c.Globalping != "" {
 		budget = 480

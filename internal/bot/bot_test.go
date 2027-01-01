@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -55,7 +57,8 @@ func response(result string) *http.Response {
 }
 
 type output struct {
-	Rich struct {
+	Method string `json:"-"`
+	Rich   struct {
 		Blocks []struct {
 			Type, Text string
 			Photo      struct{ Type, Media string }
@@ -63,6 +66,8 @@ type output struct {
 	} `json:"rich_message"`
 	Chat      int64  `json:"chat_id"`
 	Message   int64  `json:"message_id"`
+	Thread    int64  `json:"message_thread_id"`
+	Caption   string `json:"caption"`
 	Text      string `json:"text"`
 	Protected bool   `json:"protect_content"`
 	Markup    struct {
@@ -76,6 +81,7 @@ type recorded struct {
 }
 type fixture struct {
 	t       *testing.T
+	photo   []byte
 	state   string
 	b       *Bot
 	actions []recorded
@@ -83,6 +89,45 @@ type fixture struct {
 	counter int64
 	revoked bool
 	deleted int
+}
+
+func (f *fixture) parsePhoto(r *http.Request) output {
+	f.t.Helper()
+	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		f.t.Fatal(err)
+	}
+	defer r.MultipartForm.RemoveAll()
+	file, header, err := r.FormFile("photo")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil || len(r.MultipartForm.File["photo"]) != 1 || header.Header.Get("Content-Type") != "image/jpeg" ||
+		!bytes.Equal(data, f.photo) {
+		f.t.Fatalf("expected the original JPEG in the photo part: %v", err)
+	}
+	var p output
+	if p.Chat, err = strconv.ParseInt(r.FormValue("chat_id"), 10, 64); err != nil {
+		f.t.Fatal(err)
+	}
+	if thread := r.FormValue("message_thread_id"); thread != "" {
+		if p.Thread, err = strconv.ParseInt(thread, 10, 64); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if protect := r.FormValue("protect_content"); protect != "" {
+		if p.Protected, err = strconv.ParseBool(protect); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	p.Caption = r.FormValue("caption")
+	if keys := r.FormValue("reply_markup"); keys != "" {
+		if err = json.Unmarshal([]byte(keys), &p.Markup); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return p
 }
 
 const testState = `{
@@ -96,8 +141,12 @@ const testState = `{
 }`
 
 func setup(t *testing.T) *fixture {
-	f := &fixture{t: t, counter: 400, state: testState}
-	f.b = New("mock:token", "https://hub.example", func(_ context.Context, a, c, m int64, action string, data json.RawMessage) (json.RawMessage, error) {
+	photo, err := os.ReadFile("../hub/web/tg-reboot.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, counter: 400, state: testState, photo: photo}
+	f.b = New("mock:token", "https://hub.example", photo, func(_ context.Context, a, c, m int64, action string, data json.RawMessage) (json.RawMessage, error) {
 		f.actions = append(f.actions, recorded{a, c, m, action, string(data)})
 		if f.revoked || (a != 101 && a != 102) || (c < 0 && c != -1001) {
 			return nil, errors.New("нет доступа")
@@ -126,16 +175,26 @@ func setup(t *testing.T) *fixture {
 		if r.Method != "POST" || r.URL.Host != "api.telegram.org" {
 			t.Fatal("bad target")
 		}
-		switch path.Base(r.URL.Path) {
+		method := path.Base(r.URL.Path)
+		switch method {
 		case "deleteMessage":
 			f.deleted++
 			return response("true"), nil
 		case "answerCallbackQuery":
 			return response("true"), nil
-		case "sendMessage", "sendRichMessage", "editMessageText":
+		case "sendMessage", "sendRichMessage", "editMessageText", "sendPhoto", "editMessageCaption":
 			var p output
-			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			if method == "sendPhoto" {
+				p = f.parsePhoto(r)
+			} else if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 				t.Fatal(err)
+			}
+			p.Method = method
+			if method == "sendPhoto" || method == "editMessageCaption" {
+				if p.Text != "" || p.Caption == "" {
+					t.Fatal("expected a non-empty photo caption instead of message text")
+				}
+				p.Text = p.Caption
 			}
 			if blocks := p.Rich.Blocks; len(blocks) > 0 {
 				if len(blocks) != 2 || blocks[0].Type != "photo" || blocks[0].Photo.Type != "photo" || blocks[1].Type != "paragraph" || p.Text != "" || !strings.HasPrefix(blocks[0].Photo.Media, "https://hub.example/tg-") {
