@@ -232,6 +232,23 @@ func release(dir, tag, base, repo, keyPath, proofPath, proofOut string) error {
 		return fmt.Errorf("запустите из корня проекта: %w", err)
 	}
 	script := strings.TrimPrefix(strings.ReplaceAll(string(tpl), "\r\n", "\n"), "\ufeff")
+	// Embed the menu at build time. Never source another script from the
+	// network or the current working directory of a privileged shell.
+	for _, name := range []string{"menu-agent.sh", "menu-panel.sh"} {
+		marker := "\n# include: " + name + "\n"
+		if strings.Count(script, marker) != 1 {
+			return fmt.Errorf("в deploy/install.sh отсутствует или повторяется вставка %s", name)
+		}
+		part, err := os.ReadFile(filepath.Join("deploy", name))
+		if err != nil {
+			return err
+		}
+		body := strings.TrimSpace(strings.ReplaceAll(string(part), "\r\n", "\n"))
+		if body == "" {
+			return fmt.Errorf("пустой файл %s", name)
+		}
+		script = strings.Replace(script, marker, "\n"+body+"\n", 1)
+	}
 	keys := map[string]string{"@BASE_URL@": base, "bundle_version='dev'": "bundle_version='" + tag + "'"}
 	if err = os.MkdirAll(out, 0755); err != nil {
 		return err

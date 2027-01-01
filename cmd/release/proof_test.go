@@ -43,10 +43,14 @@ func TestSignedReleaseReproducible(t *testing.T) {
 		}
 	}
 	template := read("../../deploy/install.sh")
+	agentMenu := read("../../deploy/menu-agent.sh")
+	panelMenu := read("../../deploy/menu-panel.sh")
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")
 	write("go.mod", []byte("module zefir\n\ngo 1.26.1\n"))
 	write("deploy/install.sh", template)
+	write("deploy/menu-agent.sh", agentMenu)
+	write("deploy/menu-panel.sh", panelMenu)
 	write("internal/agent/types.go", []byte("package agent\nvar PublicKey, Version string\n"))
 	for _, kind := range []string{"agent", "hub"} {
 		write("cmd/zefir-"+kind+"/main.go", []byte("package main\nimport \"zefir/internal/agent\"\nfunc main(){println(\""+kind+"\",agent.PublicKey,agent.Version)}\n"))
@@ -90,6 +94,10 @@ func TestSignedReleaseReproducible(t *testing.T) {
 			t.Fatalf("key not embedded in %s", name)
 		}
 		if name == "install.sh" {
+			if bytes.Contains(data, []byte("# include:")) || !bytes.Contains(data, []byte("update_panel()")) ||
+				!bytes.Contains(data, []byte("install_agent()")) {
+				t.Fatal("incomplete menu")
+			}
 			if !bytes.Contains(data, []byte("bundle_version='"+tag+"'")) {
 				t.Fatal("installer missing bundle version")
 			}

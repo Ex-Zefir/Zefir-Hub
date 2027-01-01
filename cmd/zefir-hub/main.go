@@ -13,7 +13,7 @@ import (
 	"zefir/internal/hub"
 )
 
-var version = "v0.2.0"
+var version = "v0.3.0"
 
 func env(k, d string) string {
 	if s := os.Getenv("ZEFIR_" + k); s != "" {
@@ -39,6 +39,11 @@ func main() {
 	switch cmd {
 	case "version", "--version":
 		fmt.Println("Zefir Hub", version)
+		return
+	case "stage-local":
+		if err := hub.StageLocal(cfg, os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
 		return
 	case "supervise":
 		if e := hub.Supervise(ctx, cfg); e != nil {

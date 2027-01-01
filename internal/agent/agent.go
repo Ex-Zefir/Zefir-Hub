@@ -51,6 +51,12 @@ func checkID(path, id string) error {
 }
 
 func Run(args []string) error {
+	if len(args) > 0 && args[0] == "--menu-state" {
+		return menuState(args[1:])
+	}
+	if len(args) == 1 && args[0] == "--restore-units" {
+		return restoreUnits()
+	}
 	if len(args) == 2 && args[0] == "--check-id" {
 		return checkID(configPath, args[1])
 	}

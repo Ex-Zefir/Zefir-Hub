@@ -1,0 +1,88 @@
+name: Test the interactive installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/menu-linux.yml'
+      - 'tools/menu*_smoke.py'
+      - 'deploy/install*.sh'
+      - 'deploy/menu-*.sh'
+      - 'deploy/signatures/v0.3.0.json'
+
+permissions:
+  contents: read
+
+jobs:
+  menu:
+    if: github.repository == 'Ex-Zefir/Zefir-Hub'
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test and reproduce the signed installer
+        run: |
+          set -euo pipefail
+          go mod verify
+          go vet ./...
+          go test ./...
+          bash deploy/install_test.sh
+          go run ./cmd/release -out dist -version v0.3.0 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.3.0.json
+          (cd dist && sha256sum -c SHA256SUMS)
+          bash -n dist/install.sh
+          bash dist/install.sh --check --from "file://$PWD/dist"
+      - name: Reproduce the previous signed version
+        if: matrix.scenario == 'upgrade'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 'v0.2.0^{commit}')" = add5afa58af7c9b57ff9ad79913f471392e0100a
+          mkdir "$RUNNER_TEMP/previous"
+          git archive v0.2.0 | tar -xf - -C "$RUNNER_TEMP/previous"
+          cd "$RUNNER_TEMP/previous"
+          go run ./cmd/release -out "$GITHUB_WORKSPACE/dist-old" -version v0.2.0 -repo Ex-Zefir/Zefir-Hub -proof deploy/signatures/v0.2.0.json
+      - name: Restrict the test services to loopback in this disposable VM
+        env:
+          VM: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$VM" = github-hosted
+          sudo chown root:root /opt /usr/local /usr/local/bin
+          sudo chmod go-w /opt /usr/local /usr/local/bin
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout fixture.key -out fixture.crt 2>/dev/null
+          sudo install -m 0644 fixture.crt /run/zefir-test.pem
+          for unit in zefir-hub zefir-agent; do
+            dropin="/run/systemd/system/$unit.service.d"
+            sudo install -d "$dropin"
+            printf '%s\n' '[Service]' 'IPAddressDeny=any' 'IPAddressAllow=localhost' \
+              'Environment=HTTPS_PROXY=http://127.0.0.1:19090' \
+              'Environment=SSL_CERT_FILE=/run/zefir-test.pem' | sudo tee "$dropin/test.conf" >/dev/null
+          done
+      - name: Exercise the menu with piped stdin and a controlling terminal
+        env:
+          SMOKE_MACHINE: ${{ runner.environment }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          set -euo pipefail
+          if [[ "$SCENARIO" == fresh ]]; then
+            python3 -B tools/menu_smoke.py
+          else
+            python3 -B tools/menu_upgrade_smoke.py
+          fi
+          systemctl is-active zefir-hub.service zefir-agent.service
+      - name: Show test service failures
+        if: failure()
+        run: |
+          sudo journalctl -u zefir-hub -u zefir-agent -n 25 --no-pager
