@@ -31,12 +31,17 @@ try{
  const resize=async(width,height)=>{await call('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<600,deviceScaleFactor:1});await delay(80)}
  await call('Runtime.enable');await call('Page.enable')
  if(process.argv.includes('--banners')){
-  await resize(1080,304)
+  await resize(1080,540)
   for(const name of ['overview','reboot']){
    const file=pathToFileURL(resolve('tools/telegram-banner.html')).href+'#'+name
    await call('Page.navigate',{url:file})
    await wait("location.hash==='#"+name+"' && document.readyState==='complete' && document.images.length===2 && [...document.images].every(i=>i.naturalWidth)")
    await delay(250)
+   // Keep the text inside both narrow (16:9) and wide (2.2:1) chat previews.
+   assert.ok(await js(`[...document.querySelectorAll('.hero :is(h1,.logo)')].filter(el=>el.offsetWidth).every(el=>{
+    const r=el.getBoundingClientRect()
+    return r.left>=60 && r.right<=1020 && r.top>=25 && r.bottom<=515
+   })`),'cropped banner text: '+name)
    const image=await call('Page.captureScreenshot',{format:'jpeg',quality:94})
    writeFileSync(resolve('internal/hub/web/tg-'+name+'.jpg'),Buffer.from(image.data,'base64'))
   }
