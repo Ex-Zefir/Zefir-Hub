@@ -1,0 +1,68 @@
+name: Test the published installer on Ubuntu
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/verify-linux.yml'
+      - 'tools/systemd_smoke.py'
+
+permissions:
+  contents: read
+
+jobs:
+  systemd:
+    if: github.repository == 'Ex-Zefir/Zefir-Hub'
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the v0.1.0 installer
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            https://github.com/Ex-Zefir/Zefir-Hub/releases/download/v0.1.0/install.sh -o install.sh
+          echo 'fc8730a9abfb05e18ca735d4050f73adffd9b22e92f74064650c6f8c515960f7  install.sh' | sha256sum -c -
+          bash install.sh --check
+      - name: Install the release in this disposable VM with loopback-only services
+        env:
+          VM: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$VM" = github-hosted
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout fixture.key -out fixture.crt 2>/dev/null
+          sudo install -m 0644 fixture.crt /run/zefir-test.pem
+          for unit in zefir-hub zefir-agent; do
+            dropin="/run/systemd/system/$unit.service.d"
+            sudo install -d "$dropin"
+            printf '%s\n' '[Service]' 'IPAddressDeny=any' 'IPAddressAllow=localhost' \
+              'Environment=SSL_CERT_FILE=/run/zefir-test.pem' | sudo tee "$dropin/test.conf" >/dev/null
+          done
+          sudo env ZEFIR_URL=https://127.0.0.1:18443 ZEFIR_OWNER=42 ZEFIR_BOT_TOKEN=42:ci_fixture bash -s < install.sh
+          curl -fsS --retry 12 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/healthz
+          test "$(sudo stat -c '%a' /etc/zefir-hub/hub.env)" = 600
+      - name: Register the separate agent over HTTPS and verify metrics and restart recovery
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+          SMOKE_MACHINE: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          python3 tools/systemd_smoke.py
+          systemctl is-active zefir-hub.service zefir-agent.service
+          test ! -S /run/zefir-agent-reboot.sock
+          test "$(sudo stat -c '%a' /etc/zefir-agent/config.json)" = 640
+      - name: Show test service failures
+        if: failure()
+        run: sudo journalctl -u zefir-hub -u zefir-agent -n 40 --no-pager
