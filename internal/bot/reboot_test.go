@@ -229,6 +229,45 @@ func TestLongRebootConfirmationUsesNewTicketInSameTopic(t *testing.T) {
 	}
 }
 
+func TestRebootCardUpload(t *testing.T) {
+	for _, refuse := range []bool{false, true} {
+		f := setup(t)
+		next := f.b.http.Transport
+		uploads := 0
+		f.b.http.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			if path.Base(r.URL.Path) != "editMessageMedia" {
+				return next.RoundTrip(r)
+			}
+			uploads++
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				t.Fatal(err)
+			}
+			if r.FormValue("message_id") != "228" || r.FormValue("chat_id") != "-1001" || r.FormValue("media") != `{"type":"photo","media":"attach://photo"}` || r.FormValue("reply_markup") != `{"inline_keyboard":[]}` {
+				t.Fatal(r.Form)
+			}
+			file, h, err := r.FormFile("photo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			data, err := io.ReadAll(file)
+			if err != nil || string(data) != "frame" || h.Header.Get("Content-Type") != "image/jpeg" {
+				t.Fatal("missing frame")
+			}
+			if refuse {
+				return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"ok":false,"error_code":400}`))}, nil
+			}
+			return response(`{"message_id":228}`), nil
+		})
+		if err := f.b.EditRebootCard(t.Context(), -1001, 228, []byte("frame"), "В сети"); err != nil {
+			t.Fatal(err)
+		}
+		if uploads != 1 || refuse && (f.last().Method != "editMessageCaption" || f.last().Message != 228) {
+			t.Fatal("unexpected media edit")
+		}
+	}
+}
+
 func TestRebootStatusAfterRestart(t *testing.T) {
 	for _, photo := range []bool{true, false} {
 		f := setup(t) // A fresh instance has no in-memory keyboard state.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"zefir/internal/bot"
+	"zefir/internal/hub/rebootcard"
 )
 
 var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
@@ -87,6 +88,51 @@ func (b *batch) rebootText(t int64) string {
 	return title + "\n\n" + strings.Join(rows, "\n") + "\n\n" + footer
 }
 
+func singleRebootUpdate(m *machine, t int64, finished string) updateMsg {
+	j := m.Job
+	row := rebootcard.Row{Name: m.Name, State: "running"}
+	card := &rebootcard.Card{Elapsed: t - j.Accepted, Done: finished != ""}
+	switch finished {
+	case bootOK:
+		row.State = "ok"
+	case "":
+		row.Label = "Жду агента"
+		switch j.Phase {
+		case "sent":
+			row.Label = "Отправлено"
+		case "accepted":
+			row.Label = "Перезапуск"
+		case "boot":
+			row.Label = "Проверка"
+		}
+	default:
+		row.State = "failed"
+		card.Detail = finished
+	}
+	card.Rows = []rebootcard.Row{row}
+	return updateMsg{chat: j.Chat, id: j.Message, text: singleRebootText(m, t, finished), transient: !card.Done, card: card}
+}
+
+func (b *batch) telegramUpdate(t int64, text string) updateMsg {
+	u := updateMsg{chat: b.Chat, id: b.Message, text: text, transient: !b.Done}
+	if b.Op != "reboot" {
+		return u
+	}
+	start := b.Started
+	if start == 0 {
+		start = b.Created
+	}
+	u.card = &rebootcard.Card{Group: b.Name, Elapsed: t - start, Done: b.Done}
+	for _, s := range b.Steps {
+		name := s.Name
+		if s.Panel {
+			name += " (панель)"
+		}
+		u.card.Rows = append(u.card.Rows, rebootcard.Row{Name: name, State: s.State})
+	}
+	return u
+}
+
 // Frames are ephemeral. Generate them from persisted jobs, including after
 // a panel restart. Never replace a group's list with a single member's update.
 func (h *Hub) rebootFrames(t int64) []updateMsg {
@@ -95,7 +141,7 @@ func (h *Hub) rebootFrames(t int64) []updateMsg {
 	var frames []updateMsg
 	b := h.d.Batch
 	if h.activeBatch() && b.Op == "reboot" && b.Chat != 0 && b.Message != 0 && h.role(b.User) && (b.Chat > 0 || b.Chat == h.d.Settings.Group) {
-		frames = append(frames, updateMsg{b.Chat, b.Message, b.rebootText(t), true})
+		frames = append(frames, b.telegramUpdate(t, b.rebootText(t)))
 	}
 	for _, n := range h.d.Machines {
 		j := n.Job
@@ -105,12 +151,23 @@ func (h *Hub) rebootFrames(t int64) []updateMsg {
 		if h.activeBatch() && j.Chat == b.Chat && j.Message == b.Message {
 			continue
 		}
-		frames = append(frames, updateMsg{j.Chat, j.Message, singleRebootText(n, t, ""), true})
+		frames = append(frames, singleRebootUpdate(n, t, ""))
 	}
 	return frames
 }
 
 func (h *Hub) deliverEdits(ctx context.Context) {
+	logo, _ := files.ReadFile("web/logo.webp")
+	mascot, _ := files.ReadFile("web/mascot.jpg")
+	edit := func(m updateMsg) error {
+		if m.card != nil {
+			jpg, err := rebootcard.Render(*m.card, logo, mascot)
+			if err == nil {
+				return h.tg.EditRebootCard(ctx, m.chat, m.id, jpg, m.text)
+			}
+		}
+		return h.tg.Edit(ctx, m.chat, m.id, m.text)
+	}
 	ticker := time.NewTicker(4 * time.Second)
 	defer ticker.Stop()
 	last := map[int64]time.Time{}
@@ -121,14 +178,14 @@ func (h *Hub) deliverEdits(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case m := <-h.edits:
-			err := h.tg.Edit(ctx, m.chat, m.id, m.text)
+			err := edit(m)
 			if d := bot.RetryAfter(err); d > 0 {
 				select {
 				case <-ctx.Done():
 					return
 				case <-time.After(d):
 				}
-				err = h.tg.Edit(ctx, m.chat, m.id, m.text)
+				err = edit(m)
 			}
 			if err != nil && !m.transient {
 				_, _ = h.tg.Send(ctx, m.chat, m.text)
@@ -152,7 +209,7 @@ func (h *Hub) deliverEdits(ctx context.Context) {
 				slices.SortFunc(list, func(a, b updateMsg) int { return cmp.Compare(a.id, b.id) })
 				m := list[cursor[chat]%len(list)]
 				cursor[chat]++
-				err := h.tg.Edit(ctx, m.chat, m.id, m.text)
+				err := edit(m)
 				last[chat] = time.Now().Add(bot.RetryAfter(err))
 			}
 			for id, at := range last {

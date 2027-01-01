@@ -32,6 +32,10 @@ func TestMinimalBatchReboot(t *testing.T) {
 			t.Fatal(f)
 		}
 		check(f[0].text)
+		c := f[0].card
+		if c == nil || c.Done || c.Group != "VPN" || c.Elapsed != ts-100 || len(c.Rows) != 3 || c.Rows[2].Name != "🇳🇱 Нидерланды (панель)" || c.Rows[1].State != "running" {
+			t.Fatal(c)
+		}
 		if !strings.Contains(f[0].text, rebootFrame(ts)+" 🇪🇪") || strings.Contains(f[0].text, "Все в сети") {
 			t.Fatal(f)
 		}
@@ -47,7 +51,11 @@ func TestMinimalBatchReboot(t *testing.T) {
 	if !strings.Contains(result, "❌ 🇪🇪") || !strings.Contains(result, "⏸️ 🇳🇱") || strings.Contains(result, "Все в сети") {
 		t.Fatal(result)
 	}
+	u := b.telegramUpdate(202, result)
 	b.Steps[1].State = "ok"
+	if u.transient || u.card == nil || !u.card.Done || u.card.Rows[1].State != "failed" || u.card.Rows[2].State != "skipped" {
+		t.Fatal(u.card)
+	}
 	b.Steps[2].State = "ok"
 	result = b.rebootText(202)
 	check(result)
@@ -58,6 +66,12 @@ func TestMinimalBatchReboot(t *testing.T) {
 func TestMinimalSingleReboot(t *testing.T) {
 	m := &machine{Job: &job{Accepted: 100, Phase: "boot"}}
 	m.Name = "🇪🇪 Эстония"
+	for phase, state := range map[string]string{"": "running", bootOK: "ok", "Нет ответа": "failed"} {
+		c := singleRebootUpdate(m, 128, phase).card
+		if c == nil || c.Done != (phase != "") || c.Rows[0].State != state || c.Elapsed != 28 || c.Rows[0].Name != m.Name {
+			t.Fatal(c)
+		}
+	}
 	if s := singleRebootText(m, 128, ""); !strings.Contains(s, "Проверяю службы · 28 с") || strings.Contains(s, "✅") {
 		t.Fatal(s)
 	}

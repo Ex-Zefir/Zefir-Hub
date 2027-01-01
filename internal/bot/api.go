@@ -196,7 +196,7 @@ func (b *Bot) request(ctx context.Context, method, contentType string, raw []byt
 		if env.Code == 0 {
 			env.Code = resp.StatusCode
 		}
-		if (method == "editMessageText" || method == "editMessageCaption") && env.Code == 400 && strings.Contains(env.Description, "message is not modified") {
+		if (method == "editMessageText" || method == "editMessageCaption" || method == "editMessageMedia") && env.Code == 400 && strings.Contains(env.Description, "message is not modified") {
 			return errUnchanged
 		}
 		return &apiError{env.Code, env.Parameters.Retry}

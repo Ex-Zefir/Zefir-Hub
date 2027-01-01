@@ -392,7 +392,7 @@ func (h *Hub) sendBatchText(text string) {
 	}
 	if b.Chat != 0 && b.Message != 0 && h.Telegram != "" && h.role(b.User) && (b.Chat > 0 || b.Chat == h.d.Settings.Group) {
 		select {
-		case h.edits <- updateMsg{b.Chat, b.Message, text, !b.Done}:
+		case h.edits <- b.telegramUpdate(now(), text):
 		default:
 		}
 	}

@@ -47,6 +47,30 @@ func (b *Bot) sendRebootPhoto(ctx context.Context, chat, thread int64, text stri
 		}
 		fields["reply_markup"] = string(markup)
 	}
+	return b.uploadPhoto(ctx, "sendPhoto", fields, b.rebootPhoto)
+}
+
+// EditRebootCard replaces the image in place; no public asset URL or
+// second chat message is needed. A rejected upload falls back to text.
+func (b *Bot) EditRebootCard(ctx context.Context, chat, id int64, jpg []byte, text string) error {
+	if id <= 0 || len(jpg) == 0 {
+		return b.Edit(ctx, chat, id, text)
+	}
+	fields := map[string]string{
+		"chat_id": strconv.FormatInt(chat, 10), "message_id": strconv.FormatInt(id, 10),
+		"media":        `{"type":"photo","media":"attach://photo"}`,
+		"reply_markup": `{"inline_keyboard":[]}`,
+	}
+	_, err := b.uploadPhoto(ctx, "editMessageMedia", fields, jpg)
+	if errors.Is(err, errUnchanged) {
+		return nil
+	}
+	if mediaRefused(err) {
+		return b.Edit(ctx, chat, id, text)
+	}
+	return err
+}
+func (b *Bot) uploadPhoto(ctx context.Context, method string, fields map[string]string, jpg []byte) (int64, error) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	for k, value := range fields {
@@ -61,14 +85,14 @@ func (b *Bot) sendRebootPhoto(ctx context.Context, chat, thread int64, text stri
 	if err != nil {
 		return 0, err
 	}
-	if _, err := part.Write(b.rebootPhoto); err != nil {
+	if _, err := part.Write(jpg); err != nil {
 		return 0, err
 	}
 	if err := w.Close(); err != nil {
 		return 0, err
 	}
 	var sent message
-	err = b.request(ctx, "sendPhoto", w.FormDataContentType(), body.Bytes(), &sent)
+	err = b.request(ctx, method, w.FormDataContentType(), body.Bytes(), &sent)
 	return sent.ID, err
 }
 

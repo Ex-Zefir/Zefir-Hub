@@ -13,7 +13,7 @@ from menu_smoke import (
 )
 
 
-OLD = "v0.6.2"
+OLD = "v0.6.3"
 SOURCE = Path("dist-old")
 
 

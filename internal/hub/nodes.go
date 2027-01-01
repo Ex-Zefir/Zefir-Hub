@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 	"zefir/internal/agent"
+	"zefir/internal/hub/rebootcard"
 )
 
 func (h *Hub) create(name string) (*machine, string, error) {
@@ -282,6 +283,7 @@ type updateMsg struct {
 	chat, id  int64
 	text      string
 	transient bool
+	card      *rebootcard.Card
 }
 
 func (h *Hub) progress(m *machine, phase string, done bool) {
@@ -296,7 +298,7 @@ func (h *Hub) progress(m *machine, phase string, done bool) {
 			phase = ""
 		}
 		select {
-		case h.edits <- updateMsg{j.Chat, j.Message, singleRebootText(m, now(), phase), !done}:
+		case h.edits <- singleRebootUpdate(m, now(), phase):
 		default:
 		}
 	}
