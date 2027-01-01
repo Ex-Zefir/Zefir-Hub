@@ -54,6 +54,12 @@ jobs:
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
             "https://github.com/Ex-Zefir/Zefir-Hub/releases/download/v0.1.0/zefir-agent-linux-$TARGET_ARCH" -o old-agent
           echo "$sha  old-agent" | sha256sum -c -
+          # Hosted tool directories may be writable for the runner. Model
+          # the root-owned directories used by standard Debian/Ubuntu VPS.
+          stat -c '%U %G %a %n' /usr/local /usr/local/bin
+          sudo chown root:root /usr/local /usr/local/bin
+          sudo chmod go-w /usr/local /usr/local/bin
+          stat -c '%U %G %a %n' /usr/local /usr/local/bin
           # A dedicated TEST-NET address on lo. Only this machine can use the ephemeral key.
           host=192.0.2.19
           sudo ip addr add "$host/32" dev lo
@@ -109,4 +115,6 @@ jobs:
           test "$(sudo stat -c '%a' /etc/zefir-agent/config.json)" = 640
       - name: Show test service failures
         if: failure()
-        run: sudo journalctl -u zefir-hub -u zefir-agent -u 'zefir-agent-upgrade-*' -n 40 --no-pager
+        run: |
+          sudo stat -c '%U %G %a %n' /usr/local /usr/local/bin /usr/local/bin/zefir-agent /etc/zefir-agent /etc/zefir-agent/config.json || true
+          sudo journalctl -u zefir-hub -u zefir-agent -u 'zefir-agent-upgrade-*' -n 40 --no-pager
