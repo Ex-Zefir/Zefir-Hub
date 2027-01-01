@@ -132,6 +132,9 @@ func TestAgentUpdateFailures(t *testing.T) {
 			j := waitUpgrade(t, l, en.ID)
 			switch scenario {
 			case "timeout":
+				// Keep the daily hub release check outside this test. Otherwise
+				// its background request can outlive the fixture's database.
+				l.h.d.Release.Checked = j.Expires + 1
 				l.h.tick(j.Expires + 1)
 			case "rollback":
 				r.UpdateID = j.ID

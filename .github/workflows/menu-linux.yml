@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/menu-linux.yml'
+      - 'internal/hub/*_test.go'
       - 'tools/menu*_smoke.py'
       - 'deploy/install*.sh'
       - 'deploy/menu-*.sh'
