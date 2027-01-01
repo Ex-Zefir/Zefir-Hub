@@ -89,7 +89,7 @@ func Serve(ctx context.Context, c Config) error {
 	if c.Demo {
 		h.seed()
 	} else {
-		h.xray = checks.NewXrayPool(ctx, h.xraySnapshot)
+		h.xray = checks.NewXrayPool(ctx, h.xraySnapshot, h.poolSources)
 		defer func() { cancel(); h.xray.Wait() }()
 	}
 	srv := http.Server{Handler: h.routes(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 160 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}

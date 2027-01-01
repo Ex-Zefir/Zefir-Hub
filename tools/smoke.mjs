@@ -56,6 +56,24 @@ try{
  assert.equal(await js("document.querySelector('[name=xrayParallel]').value"),'1')
  await js("document.querySelector('[name=xrayParallel]').value='2';document.querySelector('#settings').requestSubmit()")
  await wait("st.settings.xrayParallel===2")
+ await js(`st.demo=false;window.beforeXuiFetch=window.fetch;window.fetch=(url,init)=>{
+ if(url==='/api/action/xuiSettings')return Promise.resolve(Response.json({url:'',hasToken:false,saved:false,revision:0}))
+ if(url==='/api/action/xuiTest'||url==='/api/action/xuiSave'){
+ const d=JSON.parse(init.body)
+ if(d.token==='demo-token'&&d.url==='http://127.0.0.1:2053/path/')return Promise.resolve(Response.json({total:3,compatible:2}))
+ throw Error('Incorrect integration payload')
+ }
+ return window.beforeXuiFetch(url,init)}
+ document.querySelector('[data-action=xui]').click()`)
+ await wait("!!document.querySelector('#xuiDialog[open]')")
+ await js(`document.querySelector('#xuiDialog [name=url]').value='http://127.0.0.1:2053/path/';document.querySelector('#xuiDialog [name=token]').value='demo-token';document.querySelector('#xuiTest').click()`)
+ await wait("document.querySelector('#xuiDialog').innerText.includes('2 из 3')")
+ await resize(320,680)
+ assert.ok(await js("document.querySelector('#xuiDialog').scrollWidth<=document.querySelector('#xuiDialog').clientWidth+1"))
+ await resize(1360,960)
+ await js("document.querySelector('#xuiDialog form').requestSubmit()")
+ await wait("!document.querySelector('#xuiDialog')&&st.demo")
+ await js("window.fetch=window.beforeXuiFetch")
  await js("location.hash='home'")
  await wait('!!document.querySelector(".stats")')
  await js("document.querySelector('[data-action=menu]').click()")

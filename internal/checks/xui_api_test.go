@@ -25,9 +25,7 @@ func TestXUIOnlyReadsConfiguration(t *testing.T) {
 		fmt.Fprint(w, `{"success":true,"obj":{"inbounds":[{"secret":"client-data"}],"outbounds":[{"tag":"direct","protocol":"freedom"},{"tag":"DE","protocol":"vless","settings":{"vnext":[{"address":"edge.example.org","port":"443","users":[{"id":"private-id"}]}]},"streamSettings":{"security":"reality","network":"tcp","realitySettings":{"serverName":"example.org"}}}]}}`)
 	}))
 	defer server.Close()
-	t.Setenv("ZEFIR_XUI_URL", server.URL+"/private/")
-	t.Setenv("ZEFIR_XUI_TOKEN", "test-token")
-	s := XraySources()[0]
+	s := XraySources(server.URL+"/private/", "test-token", 0)[0]
 	if s.config != "" || s.api == nil {
 		t.Fatal("file fallback for 3x-ui")
 	}

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// The API token grants administrative access. Only the server operator can
+// The API token grants administrative access. Only the panel owner can
 // choose the destination. Never propagate redirects, proxy settings or raw errors.
 type xuiAPI struct{ base, token string }
 
@@ -28,7 +28,7 @@ const maxXrayConfig = 32 << 20
 func (a xuiAPI) fetch(ctx context.Context) ([]object, error) {
 	u, err := url.Parse(a.base)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || a.token == "" || strings.ContainsAny(a.token, " \r\n\t") {
-		return nil, errors.New("Проверьте ZEFIR_XUI_URL и ZEFIR_XUI_TOKEN на VPS панели")
+		return nil, errors.New("Укажите адрес и API-токен в разделе «Настройки → Интеграции → 3x-ui»")
 	}
 	ip, _ := netip.ParseAddr(u.Hostname())
 	if u.Scheme != "https" && !(u.Scheme == "http" && ip.IsLoopback()) {

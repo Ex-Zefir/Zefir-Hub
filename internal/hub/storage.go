@@ -102,7 +102,10 @@ type database struct {
 }
 type session struct{ User, Expires int64 }
 type Hub struct {
-	hostBoot string
+	xui         xuiSettings
+	xuiRevision uint64
+	xuiSaved    bool
+	hostBoot    string
 	Config
 	mu              sync.Mutex
 	db              *bolt.DB
@@ -152,6 +155,10 @@ func open(ctx context.Context, c Config) (*Hub, error) {
 		return nil, e
 	}
 	h := &Hub{hostBoot: localBoot(), Config: c, db: db, ctx: ctx, services: map[string]*checks.Service{}, running: map[string]bool{}, sessions: map[string]session{}, links: map[string]session{}, tickets: map[string]job{}, gp: checks.NewClient(c.Globalping), exit: make(chan struct{}), sshLimit: make(chan struct{}, 2)}
+	if err := h.loadXUI(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	h.edits = make(chan updateMsg, 128)
 	h.tg = bot.New(c.Telegram, c.URL, rebootPhoto, h.dispatch)
 	budget := 240
@@ -478,7 +485,7 @@ func (h *Hub) snapshot(u int64) json.RawMessage {
 	}
 	quota := h.gp.Quota()
 	quota.Budget = h.d.Settings.Budget
-	return bytesOf(M{"groups": h.d.Groups, "bindings": h.d.Bindings, "batch": h.d.Batch, "panelNode": h.panelNode(), "version": h.Version, "user": u, "owner": h.Owner, "admins": h.d.Admins, "settings": h.d.Settings, "nodes": nodes, "alerts": alerts, "audit": h.d.Audit, "quota": quota, "services": services, "release": h.d.Release, "url": h.URL, "contacts": h.d.Contacts, "demo": h.Demo, "running": h.running, "repo": h.Repo})
+	return bytesOf(M{"groups": h.d.Groups, "bindings": h.d.Bindings, "batch": h.d.Batch, "panelNode": h.panelNode(), "version": h.Version, "user": u, "owner": h.Owner, "admins": h.d.Admins, "settings": h.d.Settings, "xuiConfigured": u == h.Owner && h.xui.URL != "" && h.xui.Token != "", "nodes": nodes, "alerts": alerts, "audit": h.d.Audit, "quota": quota, "services": services, "release": h.d.Release, "url": h.URL, "contacts": h.d.Contacts, "demo": h.Demo, "running": h.running, "repo": h.Repo})
 }
 func (h *Hub) public() json.RawMessage {
 	h.mu.Lock()

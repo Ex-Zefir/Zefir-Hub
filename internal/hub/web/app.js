@@ -326,7 +326,7 @@ function prefs(){
  <small class="full">От 1 до 4. Для небольшого VPS оставьте 1. Все исходящие используют один проверочный процесс.</small></div>
  ${admin()?box('allowPaid','Разрешить расход платных кредитов в пределах бюджета',a.allowPaid):''}
  <p class="low">Частота проверок и страны выбираются отдельно в карточке сервиса. При сокращении срока хранения старая история будет удалена.</p><div><button class="primary">Сохранить</button></div></form>
- <div class="block"><div class="card block"><h2>Globalping</h2><div class="row"><span>Расход панели</span><b>${q.used} / ${a.budget}</b></div>${bar(100*q.used/(a.budget||1))}
+ <div class="block">${admin()?`<div class="card block"><h2>Интеграции</h2><div class="row"><b>3x-ui</b><small>${st.xuiConfigured?'Настроено':'Не настроено'} · Только чтение</small></div><p class="sub">Получать исходящие VLESS REALITY через API для проверки сервисов.</p><div>${btn('xui','Настроить 3x-ui','','prefs')}</div></div>`:''}<div class="card block"><h2>Globalping</h2><div class="row"><span>Расход панели</span><b>${q.used} / ${a.budget}</b></div>${bar(100*q.used/(a.budget||1))}
  <div class="row">План на час <b class="${estimate()>a.budget?'pink':''}">${estimate()}</b></div>
  <div class="row">Остаток квоты API <b>${q.remaining<0?'—':q.remaining} / ${q.limit}</b></div><div class="row">Кредиты <b>${q.credits<0?'—':q.credits}</b></div></div>
  <div class="card block"><h3>Оповещения в личные сообщения</h3><p class="low">CPU выше 90% или доступно меньше 10% памяти в течение 5 минут. На диске меньше 15% места, пропущено 3 отчёта, остановилась служба или контейнер.</p>${btn('people','Администраторы')}</div></div></div>`
@@ -343,6 +343,68 @@ function versions(){
  <div class="card block"><h2>Возврат версии</h2><p class="low">Хранятся три предыдущие версии. Перед переключением создаётся копия базы.</p>
  ${list(r.previous).map(v=>`<div class="row"><b>${esc(v)}</b>${admin()?btn('rollback','Вернуть','','',v):''}</div>`).join('')||'<small>Предыдущих версий пока нет.</small>'}</div></div>${agentList()}`
 }
+async function xuiDialog(onSaved){
+ if(!admin()||$('#xuiDialog'))return
+ if(st.demo){notice('В демоверсии подключения отключены');return}
+ const a=await api('xuiSettings')
+ const win=document.createElement('dialog')
+ win.id='xuiDialog'
+ win.setAttribute('aria-labelledby','xuiTitle')
+ win.innerHTML=`<div class="row"><h2 id="xuiTitle">Интеграции · 3x-ui</h2><button class="ghost" type="button" aria-label="Закрыть">${ico('close')}</button></div>
+ <form class="form" autocomplete="off">
+ ${field('url','Адрес 3x-ui с базовым путём',a.url,'url','required maxlength="2048" placeholder="https://panel.example.org:2053/path/" spellcheck="false"')}
+ <small>Для локального подключения доступен HTTP через 127.0.0.1 или [::1]. Для остальных адресов нужен HTTPS.</small>
+ ${field('token','API-токен 3x-ui','','password','maxlength="4096" autocomplete="new-password" spellcheck="false"')}
+ <small id="tokenHelp"></small>
+ <div class="hint">Zefir Hub только читает конфигурацию. Обычный токен 3x-ui имеет полные права. Указывайте только доверенный адрес.</div>
+ <div class="actions"><button type="button" id="xuiTest">Проверить подключение</button>
+ ${a.saved?'<button type="button" class="ghost" id="xuiReset">Сбросить</button>':''}</div>
+ <div role="status" aria-live="polite"></div>
+ <div class="actions"><button type="button" class="ghost" id="xuiCancel">Отмена</button><button type="submit" class="primary">Сохранить</button></div></form>`
+ document.body.append(win)
+ const f=win.querySelector('form'),{url,token}=f.elements,status=f.querySelector('[role=status]')
+ const update=()=>{
+ token.required=!a.hasToken||url.value.trim()!==a.url
+ token.placeholder=token.required?'Вставьте токен без Bearer':'Токен задан'
+ f.querySelector('#tokenHelp').textContent=token.required?'При смене адреса введите токен заново.':(a.saved?'Токен сохранён в Zefir Hub. ':'Токен задан в hub.env. ')+'Оставьте поле пустым, чтобы использовать его.'
+ status.textContent=''
+ }
+ update()
+ f.oninput=update
+ let busy=false
+ async function run(action){
+ if(busy)return
+ if(action==='xuiReset'){
+ if(!confirm('Удалить сохранённое подключение и вернуться к настройкам hub.env? При их отсутствии проверки 3x-ui остановятся.'))return
+ }else if(!f.reportValidity())return
+ busy=true
+ const data={revision:a.revision}
+ if(action!=='xuiReset'){data.url=url.value.trim();data.token=token.value.trim()}
+ for(const el of win.querySelectorAll('input,button'))el.disabled=true
+ status.className='sub'
+ status.textContent=action==='xuiReset'?'Сбрасываем настройки…':'Проверяем подключение…'
+ try{
+ const r=await api(action,data)
+ if(action==='xuiTest'){
+ status.className='mint'
+ status.textContent='Подключение установлено. Совместимых исходящих '+r.compatible+' из '+r.total+'. '+(r.note||'')
+ }else{
+ win.close()
+ notice(action==='xuiReset'?'Настройки 3x-ui сброшены':'Подключение 3x-ui сохранено')
+ if(onSaved)onSaved()
+ else await refresh()
+ }
+ }catch(e){status.className='pink';status.textContent=e.message}
+ finally{busy=false;for(const el of win.querySelectorAll('input,button'))el.disabled=false}
+ }
+ f.onsubmit=e=>{e.preventDefault();run('xuiSave')}
+ f.querySelector('#xuiTest').onclick=()=>run('xuiTest')
+ if(a.saved)f.querySelector('#xuiReset').onclick=()=>run('xuiReset')
+ win.querySelector('button').onclick=f.querySelector('#xuiCancel').onclick=()=>win.close()
+ win.oncancel=e=>{if(busy)e.preventDefault()}
+ win.onclose=()=>{token.value='';win.remove()}
+ win.showModal()
+}
 function serviceForm(s={}){
  modal(s.id?'Изменить сервис':'Добавить сервис',`<div class="fields">
  ${field('name','Название',s.name,'text','required maxlength=80','full')}
@@ -351,6 +413,7 @@ function serviceForm(s={}){
  ${select('source','Источник',{'3x-ui':'3x-ui · API (только чтение)',standalone:'Отдельный Xray-core'},s.source)}
  <label class="full">Исходящее<select name="outbound" required></select></label>
  <small class="full" id="sourceStatus" role="status"></small>
+ <button type="button" class="full" id="setupXui">Настроить 3x-ui</button>
  <button type="button" class="ghost full" id="reloadOutbounds">Обновить список исходящих</button>
  ${field('host','Публичный домен или IP',s.host,'text','required placeholder="node.example.org"')}${field('port','Порт',s.port||443,'number','min=1 max=65535 required')}
  ${field('sni','Публичное имя TLS / SNI',s.sni,'text','','full')}
@@ -375,11 +438,15 @@ function serviceForm(s={}){
  status.textContent=current.note||(source.value==='3x-ui'?'API 3x-ui · доступно '+current.tags.length+' из '+(current.total??current.tags.length)+' исходящих. Только чтение.':'Используем локальную конфигурацию Xray-core.')
  if(s.source===source.value&&s.outbound&&!outbound.value)status.textContent+=' Сохранённое исходящее недоступно.'
  }
- source.onchange=()=>{if(sources)showTags()}
+ const setup=f.querySelector('#setupXui')
+ const toggleSetup=()=>{setup.style.display=method.value==='xray'&&source.value==='3x-ui'?'':'none'}
+ source.onchange=()=>{toggleSetup();if(sources)showTags()}
+ setup.onclick=()=>xuiDialog(()=>{sources=null;mode()}).catch(fail)
  const reload=f.querySelector('#reloadOutbounds')
  reload.onclick=()=>{sources=null;mode()}
  async function mode(){
  const local=method.value==='xray'
+ toggleSetup()
  for(const key of ['source','outbound','kind','host','port','sni','regions','probes']){
  const el=f.elements[key]
  el.disabled=local!==['source','outbound'].includes(key)
@@ -388,13 +455,13 @@ function serviceForm(s={}){
  for(const id of ['localHelp','sourceStatus','reloadOutbounds','networkHelp','gpHelp'])f.querySelector('#'+id).style.display=local===['localHelp','sourceStatus','reloadOutbounds'].includes(id)?'':'none'
  calc()
  if(!local||sources||reload.disabled)return
- reload.disabled=true
+ reload.disabled=setup.disabled=true
  outbound.replaceChildren()
  status.textContent='Запрашиваем исходящие через API 3x-ui и проверяем отдельный Xray-core…'
  try{
  sources=await api('xraySources')
  showTags()
- }catch(e){status.textContent=st.demo?'В демоверсии поиск на сервере выключен.':e.message}finally{reload.disabled=false}
+ }catch(e){status.textContent=st.demo?'В демоверсии поиск на сервере выключен.':e.message}finally{reload.disabled=setup.disabled=false}
  }
  method.onchange=mode
  function calc(){
@@ -481,6 +548,7 @@ async function action(a,id){
  }
  const s=idOf('services',id),n=idOf('nodes',id)
  switch(a){
+ case 'xui':await xuiDialog();break
  case 'collection':groupForm(id);break
  case 'order':sortForm(id);break
  case 'bind':bindForm(s);break

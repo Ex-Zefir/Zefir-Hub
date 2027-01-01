@@ -16,7 +16,7 @@ import (
 	"unicode"
 )
 
-// Paths and API credentials come exclusively from the operator's environment.
+// Paths and credentials never appear in the source list.
 type XraySource struct {
 	ID             string   `json:"id"`
 	Installed      bool     `json:"installed"`
@@ -24,12 +24,14 @@ type XraySource struct {
 	Tags           []string `json:"tags"`
 	binary, config string
 	api            *xuiAPI
-	Total          int `json:"total"`
+	revision       uint64
+	Connected      bool `json:"connected,omitempty"`
+	Total          int  `json:"total"`
 }
 
-func XraySources() []XraySource {
+func XraySources(base, token string, revision uint64) []XraySource {
 	dir := "/usr/local/x-ui/bin"
-	ui := XraySource{ID: "3x-ui", binary: dir + "/xray-linux-" + runtime.GOARCH, api: &xuiAPI{base: strings.TrimSpace(os.Getenv("ZEFIR_XUI_URL")), token: strings.TrimSpace(os.Getenv("ZEFIR_XUI_TOKEN"))}}
+	ui := XraySource{ID: "3x-ui", binary: dir + "/xray-linux-" + runtime.GOARCH, api: &xuiAPI{base: base, token: token}, revision: revision}
 	standalone := XraySource{ID: "standalone", binary: "/usr/local/bin/xray", config: "/usr/local/etc/xray/config.json"}
 	if _, err := os.Stat(standalone.binary); os.IsNotExist(err) {
 		standalone.binary = "/usr/bin/xray"
@@ -121,6 +123,7 @@ func (s *XraySource) inspect(ctx context.Context, want string) profile {
 func (s *XraySource) readProfiles(ctx context.Context, want string, collect func(profile)) profile {
 	s.Tags = []string{}
 	s.Total = 0
+	s.Connected = false
 	var doc struct{ Outbounds []object }
 	if s.api != nil {
 		var err error
@@ -142,6 +145,7 @@ func (s *XraySource) readProfiles(ctx context.Context, want string, collect func
 			return profile{}
 		}
 	}
+	s.Connected = true
 	s.Total = len(doc.Outbounds)
 	counts := map[string]int{}
 	for _, o := range doc.Outbounds {
@@ -180,8 +184,8 @@ func (s XraySource) resolve(ctx context.Context, c *Config) (profile, error) {
 	c.Host, c.Port, c.SNI, c.Kind = p.cfg.Host, p.cfg.Port, p.cfg.SNI, p.cfg.Kind
 	return p, nil
 }
-func BindXray(ctx context.Context, c *Config) error {
-	for _, s := range XraySources() {
+func BindXray(ctx context.Context, c *Config, sources []XraySource) error {
+	for _, s := range sources {
 		if s.ID == c.Source {
 			_, err := s.resolve(ctx, c)
 			return err

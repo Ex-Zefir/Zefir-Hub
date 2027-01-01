@@ -35,8 +35,8 @@ type xrayJob struct {
 	reply chan Result
 }
 
-func NewXrayPool(ctx context.Context, snapshot func() ([]Config, int)) *XrayPool {
-	x := &XrayPool{jobs: make(chan xrayJob, 50), changed: make(chan struct{}, 1), stopped: make(chan struct{}), snapshot: snapshot, sources: XraySources, start: startXray, probe: probeXray}
+func NewXrayPool(ctx context.Context, snapshot func() ([]Config, int), sources func() []XraySource) *XrayPool {
+	x := &XrayPool{jobs: make(chan xrayJob, 50), changed: make(chan struct{}, 1), stopped: make(chan struct{}), snapshot: snapshot, sources: sources, start: startXray, probe: probeXray}
 	go x.loop(ctx)
 	return x
 }
@@ -189,6 +189,7 @@ func (x *XrayPool) prepare(ctx context.Context, r *xrayRuntime, cfg []Config) {
 			stamp.WriteString(fileStamp(s.config))
 		}
 		stamp.WriteString(fileStamp(s.binary))
+		fmt.Fprintf(&stamp, "/%d/", s.revision)
 	}
 	if stamp.String() == r.stamp && time.Now().Before(r.refresh) && (r.child == nil || r.child.alive()) {
 		return

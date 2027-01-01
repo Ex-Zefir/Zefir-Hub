@@ -33,7 +33,7 @@ func TestSharedXray(t *testing.T) {
 	cfg := []Config{b, a}
 	limit := 1
 	snapshot := func() ([]Config, int) { mu.Lock(); defer mu.Unlock(); return append([]Config(nil), cfg...), limit }
-	x := NewXrayPool(ctx, snapshot)
+	x := NewXrayPool(ctx, snapshot, nil)
 	defer func() { cancel(); x.Wait() }()
 	x.sources = func() []XraySource { return []XraySource{{ID: "standalone", binary: "test", config: file}} }
 	var starts, live atomic.Int32

@@ -166,11 +166,16 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 			h.revokePending()
 		}
 		h.audit(fmt.Sprintf("Настройки изменены · %d", u))
+	case "xuiSettings", "xuiTest", "xuiSave", "xuiReset":
+		if !owner || chat != 0 || h.Demo {
+			return nil, denied
+		}
+		return h.manageXUI(ctx, action, data)
 	case "xraySources":
 		if !owner || chat != 0 || h.Demo {
 			return nil, denied
 		}
-		sources := checks.XraySources()
+		sources := h.xraySources()
 		h.mu.Unlock()
 		for i := range sources {
 			sources[i].Inspect(ctx)
@@ -213,9 +218,13 @@ func (h *Hub) dispatch(ctx context.Context, u, chat, msg int64, action string, d
 					if s != nil {
 						before = s.Config
 					}
+					sources, revision := h.xraySources(), h.xuiRevision
 					h.mu.Unlock()
-					err := checks.BindXray(ctx, c)
+					err := checks.BindXray(ctx, c, sources)
 					h.mu.Lock()
+					if c.Source == "3x-ui" && revision != h.xuiRevision {
+						return nil, errors.New("Подключение 3x-ui изменилось. Обновите список")
+					}
 					if h.services[p.ID] != s || s != nil && !reflect.DeepEqual(before, s.Config) {
 						return nil, errors.New("карточка изменилась, откройте заново")
 					}
